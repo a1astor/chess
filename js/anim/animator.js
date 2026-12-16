@@ -50,7 +50,9 @@
         pivotY: 0, tint: null, tintAmount: 0, glow: null, glowSize: 0, visible: true,
         image: null, shadow: true, layer: 1, clip: null, draw: null, ox: 0, oy: 0,
         trail: true, // шлейф при быстром движении
-        flash: 0     // белая вспышка силуэта при ударе (гаснет сама)
+        flash: 0,    // белая вспышка силуэта при ударе (гаснет сама)
+        puppet: null, // кукла (LC.Fantasy): рисует кадр из частей и двигает их
+        pad: 0       // запас кадра вокруг клетки (доля клетки с каждой стороны): изображение — (1 + 2·pad) клетки
       }, o);
       this._hist = null;
     }
@@ -157,6 +159,8 @@
         if (tw.fn) { try { tw.fn(tw.ease(t), t); } catch (e) { console.error(e); } }
         if (t >= 1) { this.tweens.splice(i--, 1); tw.resolve(); }
       }
+      // куклы: шаги, дыхание, пружины — после того как анимации сдвинули спрайты
+      for (const sp of this.sprites) if (sp.puppet) { try { sp.puppet.tick(dt); } catch (e) { console.error(e); sp.puppet = null; sp.pad = 0; } }
       for (let i = 0; i < this.effects.length; i++) {
         const e = this.effects[i];
         if (e.dur !== Infinity && now - e.start >= e.dur) { this.effects.splice(i--, 1); e.resolve(); }
@@ -230,8 +234,11 @@
       }
     }
 
-    spriteImage(s) {
-      return s.image || this.view.pieceImage(s.type, s.color);
+    /** Изображение спрайта; frozen — копия кадра куклы, которая больше не меняется (для осколков). */
+    spriteImage(s, frozen) {
+      if (s.image) return s.image;
+      if (s.puppet) return s.puppet.frame(frozen);
+      return this.view.pieceImage(s.type, s.color);
     }
 
     drawSprite(ctx, s) {
@@ -263,7 +270,8 @@
         let img = this.spriteImage(s);
         if (s.tint && s.tintAmount > 0) img = tinted(s, img);
         if (s.flash > 0.01) img = tinted(s, img, '#ffffff', s.flash, '_fc');
-        ctx.drawImage(img, -S / 2, -S / 2, S, S);
+        const E = S * (1 + 2 * (s.pad || 0));
+        ctx.drawImage(img, -E / 2, -E / 2, E, E);
       }
       ctx.restore();
     }
@@ -289,7 +297,8 @@
         if (best.rot) ctx.rotate(best.rot);
         ctx.scale(best.sx * best.scale, best.sy * best.scale);
         ctx.translate(0, -best.pivotY * S);
-        ctx.drawImage(img, -S / 2, -S / 2, S, S);
+        const E = S * (1 + 2 * (s.pad || 0));
+        ctx.drawImage(img, -E / 2, -E / 2, E, E);
         ctx.restore();
       }
     }
@@ -745,6 +754,7 @@
           dir = d.d > S * 0.1 ? d : null;
         }
         if (tgt && o.flash !== false) tgt.flash = Math.min(1, 0.75 + 0.2 * p);
+        if (tgt && tgt.puppet) tgt.puppet.hit(dir === undefined ? null : dir, p);
         a.shake(o.shake === undefined ? 2.5 + 3.5 * p : o.shake, 160 + 100 * p, dir || undefined);
         if (!view.cinema) return;
         scene.warps.length = 0;
@@ -875,9 +885,10 @@
       /** Разбить спрайт на осколки. opts: grid, force, from{x,y}, gravity, life, upward */
       shatter(s, o) {
         o = o || {};
-        const img = scene.spriteImage(s);
-        const size = S * s.scale;
-        const n = o.grid || 4;
+        const img = scene.spriteImage(s, true);
+        const ext = 1 + 2 * (s.pad || 0);
+        const size = S * s.scale * ext;
+        const n = Math.round((o.grid || 4) * ext);
         const cell = size / n;
         const smp = alphaSampler(img);
         const half = size / 2;
@@ -912,7 +923,7 @@
             const f = force * rand(0.5, 1.15);
             group.n++;
             scene.frags.push({
-              img, w: S * s.sx * s.scale, h: S * s.sy * s.scale, cx: c[0] * s.sx, cy: c[1] * s.sy,
+              img, w: S * s.sx * s.scale * ext, h: S * s.sy * s.scale * ext, cx: c[0] * s.sx, cy: c[1] * s.sy,
               poly: tri.map(p => [(p[0] - c[0]) * s.sx, (p[1] - c[1]) * s.sy]),
               x: wx, y: wy, vx: dx / d * f + rand(-40, 40) * u, vy: dy / d * f - (o.upward === undefined ? 220 : o.upward) * u * rand(0.4, 1),
               rot: s.rot, vr: rand(-12, 12), gravity: (o.gravity === undefined ? 1300 : o.gravity) * u, drag: o.drag || 0,
@@ -929,8 +940,9 @@
       /** Разрезать спрайт по линии под углом angle (радианы). */
       slice(s, angle, o) {
         o = o || {};
-        const img = scene.spriteImage(s);
-        const size = S * s.scale, half = size / 2;
+        const img = scene.spriteImage(s, true);
+        const ext = 1 + 2 * (s.pad || 0);
+        const size = S * s.scale * ext, half = size / 2;
         const box = [[-half, -half], [half, -half], [half, half], [-half, half]];
         const nx = -Math.sin(angle), ny = Math.cos(angle);
         const off = (o.offset || 0) * size;
@@ -946,7 +958,7 @@
           const sign = k === 0 ? -1 : 1;
           group.n++;
           scene.frags.push({
-            img, w: S * s.scale, h: S * s.scale, cx: c[0], cy: c[1],
+            img, w: size, h: size, cx: c[0], cy: c[1],
             poly: poly.map(p => [p[0] - c[0], p[1] - c[1]]),
             x: cx0 + c[0], y: cy0 + c[1],
             vx: nx * sign * sep * 0.5 + Math.cos(angle) * slide * (k === 0 ? 1 : -0.3),
@@ -964,11 +976,12 @@
       /** Рассыпать спрайт на частицы. opts: color, gravity, speed, sweep ('up'|'down'|'none'), shape, blend, life */
       dissolve(s, o) {
         o = o || {};
-        const img = scene.spriteImage(s);
-        const size = S * s.scale;
+        const img = scene.spriteImage(s, true);
+        const ext = 1 + 2 * (s.pad || 0);
+        const size = S * s.scale * ext;
         const smp = alphaSampler(img);
         const step = o.step || 4.2;
-        const cnt = Math.round(80 / step);
+        const cnt = Math.round(80 / step * ext);
         const cx0 = s.x + s.ox, cy0 = s.y - s.z;
         let maxDelay = 0;
         for (let j = 0; j < cnt; j++) for (let i = 0; i < cnt; i++) {
@@ -983,7 +996,8 @@
           }
           if (!ok) continue;
           color = color || '#ddd';
-          const delay = o.sweep === 'none' ? 0 : (o.sweep === 'down' ? ly : 1 - ly) * (o.sweepMs || 500) + Math.random() * 80;
+          const ky = Math.max(0, Math.min(1, (ly - 0.5) * ext + 0.5)); // высота внутри клетки (без запаса кадра)
+          const delay = o.sweep === 'none' ? 0 : (o.sweep === 'down' ? ky : 1 - ky) * (o.sweepMs || 500) + Math.random() * 80;
           maxDelay = Math.max(maxDelay, delay);
           const sp = (o.speed || 60) * u;
           const an = o.angle === undefined ? -Math.PI / 2 + rand(-1, 1) * (o.spread || 0.9) : o.angle + rand(-0.4, 0.4);

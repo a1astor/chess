@@ -134,11 +134,17 @@
 
   /* --------------------------- Части тела --------------------------- */
   const part = {
+    /** Ноги с сапогами; каждая — своя кость (legF — левая, ближняя к врагу, legB — правая).
+     *  После вызова нужна метка следующей кости (обычно K.at('body')). */
     legs(c, col, boot, o) {
       o = o || {};
       const y0 = o.y0 || 0.17, g = o.gap || 0.022, w = o.w || 0.06;
-      paint(c, col, q => { sh.rrect(q, -g - w, y0, -g, 0.31, 0.02); sh.rrect(q, g, y0, g + w, 0.31, 0.02); });
-      if (boot) paint(c, boot, q => { sh.rrect(q, -g - w - 0.012, 0.27, -g + 0.006, 0.345, 0.02); sh.rrect(q, g - 0.006, 0.27, g + w + 0.012, 0.345, 0.02); });
+      at('legF');
+      paint(c, col, q => sh.rrect(q, -g - w, y0, -g, 0.31, 0.02));
+      if (boot) paint(c, boot, q => sh.rrect(q, -g - w - 0.012, 0.27, -g + 0.006, 0.345, 0.02));
+      at('legB');
+      paint(c, col, q => sh.rrect(q, g, y0, g + w, 0.31, 0.02));
+      if (boot) paint(c, boot, q => sh.rrect(q, g - 0.006, 0.27, g + w + 0.012, 0.345, 0.02));
     },
     head(c, skin, x, y, r) { paint(c, skin, q => sh.circle(q, x, y, r)); },
     eyes(c, x, y, gap, r, col) { c.fillStyle = col || OUT; c.beginPath(); sh.circle(c, x - gap, y, r); sh.circle(c, x + gap, y, r); c.fill(); },
@@ -357,7 +363,10 @@
       captures[t] = wrap(async a => {
         prepare(a);
         const fn = a.fac.captures[t + '>' + a.victimType] || a.fac.captures[t];
-        if (fn) return fn(a, K);
+        if (fn) {
+          if (K.puppets) { puppet(a, a.attacker); puppet(a, a.victim); brace(a); }
+          return fn(a, K);
+        }
         return LC.Sets.captureFor(classic(), t, a.victimType)(a);
       });
     });
@@ -375,7 +384,9 @@
         prepare(a);
         const m = a.fac.move && (a.fac.move[a.attackerType] || a.fac.move['*']);
         if (m) return wrap(m)(a, K);
-        return LC.Sets.moveFor(classic())(a);
+        // обычный ход: куклы сами шагают, скачут и подбирают ноги в прыжке
+        if (K.puppets) { puppet(a, a.attacker); puppet(a, a.rook); }
+        try { await LC.Sets.moveFor(classic())(a); } finally { unpuppet(a.attacker); unpuppet(a.rook); }
       },
       boardTheme: def.boardTheme
     });
@@ -386,9 +397,474 @@
     return async (a, k) => {
       try { await fn(a, k); } finally {
         const s = a.attacker;
-        if (s) Object.assign(s, { image: null, sx: 1, sy: 1, rot: 0, glow: null, glowSize: 0, tintAmount: 0, alpha: 1, clip: null, ox: 0, oy: 0, pivotY: 0, scale: 1 });
+        if (s) Object.assign(s, { image: null, sx: 1, sy: 1, rot: 0, glow: null, glowSize: 0, tintAmount: 0, alpha: 1, clip: null, ox: 0, oy: 0, pivotY: 0, scale: 1, puppet: null, pad: 0 });
       }
     };
+  }
+
+  /* ================================ Куклы ================================ */
+  /*
+   *  Юнит-кукла: рисунок делится на слои, каждый слой привязан к кости.
+   *  В draw() между частями стоят метки K.at('кость', 'имя слоя'): всё, что
+   *  нарисовано после метки, принадлежит этой кости (до следующей метки).
+   *  До первой метки — кость root (подставка). На доске метки ничего не делают.
+   *
+   *  unit.rig = {
+   *    bones: { body: [x, y], head: [x, y], armF: [x, y], handF: [x, y], ... }, // суставы; [x, y, 'родитель'] — свой родитель
+   *    grip: −0.12,     // угол оружия в руке (handF) в покое
+   *    gait: 'walk' | 'gallop' | 'glide' | 'heavy' | 'float', // походка (по умолчанию — по костям)
+   *    stride: 0.3,     // длина шага в клетках
+   *    jiggle: { roof: 1 }, // кости, которые пружинят от движения (крыша, волосы, крона)
+   *    scatter: true       // сбитый с ног — рассыпается на части (скелет)
+   *  }
+   *  Стандартные кости: body (корпус, от бёдер), head, armF/handF (рука с оружием, слева),
+   *  armB/handB (вторая рука), legF/legB; у всадников mount (зверь), mhead (его голова), m1…m4 (его ноги).
+   *  Слои с именами 'weapon' и 'shield' выпадают из рук, когда жертву сбивают с ног.
+   */
+  const PAD = 0.5;      // запас кадра вокруг клетки (доля клетки с каждой стороны)
+  const EXT = 1 + 2 * PAD;
+  const RIG_RES = 1.6;  // запас разрешения: камера приближает до 1.6
+  const PARENT = {
+    head: 'body', hair: 'head', armF: 'body', armB: 'body', handF: 'armF', handB: 'armB',
+    mhead: 'mount', m1: 'mount', m2: 'mount', m3: 'mount', m4: 'mount', roof: 'body', bat1: 'roof', bat2: 'roof'
+  };
+  const ID = [1, 0, 0, 1, 0, 0];
+  let SEG = null;
+  /** Метка в рисунке юнита: дальше рисуется кость bone (name — имя слоя, если его надо прятать или ронять). */
+  function at(bone, name) { if (SEG) SEG(bone, name || null); }
+
+  function mul(m, n) {
+    return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+      m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  }
+  function inv(m) {
+    const det = (m[0] * m[3] - m[1] * m[2]) || 1e-9;
+    return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det];
+  }
+  const pose0 = () => ({ r: 0, x: 0, y: 0, sx: 1, sy: 1 });
+  /** Пружина: sp = { x, v }, тянется к target; w0 — собственная частота (рад/мс), z — затухание. */
+  function spring(sp, target, dt, w0, z) {
+    const n = Math.ceil(dt / 12), h = dt / n;
+    for (let i = 0; i < n; i++) { sp.v += (-w0 * w0 * (sp.x - target) - 2 * z * w0 * sp.v) * h; sp.x += sp.v * h; }
+  }
+
+  function boneList(rig) {
+    const defs = rig.bones || {};
+    const par = n => {
+      const d = defs[n];
+      if (d[2]) return d[2];
+      if (n === 'body' && defs.mount) return 'mount';
+      return PARENT[n] && defs[PARENT[n]] ? PARENT[n] : 'root';
+    };
+    const out = [{ name: 'root', parent: null, x: 0, y: 0 }];
+    const seen = new Set(['root']), busy = new Set();
+    const visit = n => {
+      if (seen.has(n) || busy.has(n) || !defs[n]) return;
+      busy.add(n);
+      const p = par(n);
+      visit(p);
+      seen.add(n);
+      out.push({ name: n, parent: seen.has(p) ? p : 'root', x: defs[n][0], y: defs[n][1] });
+    };
+    Object.keys(defs).forEach(visit);
+    return out;
+  }
+
+  /* Нарезка рисунка на слои (по меткам K.at); кэш по фракции, цвету, типу и размеру кадра. */
+  const rigCache = new Map();
+  let scratch = null, scratchG = null;
+  function cropLayer(c, P) {
+    const d32 = new Uint32Array(c.getImageData(0, 0, P, P).data.buffer);
+    let x0 = P, y0 = P, x1 = -1, y1 = -1;
+    for (let y = 0; y < P; y++) {
+      const row = y * P;
+      let first = -1, lastX = -1;
+      for (let x = 0; x < P; x++) if (d32[row + x] >>> 24) { if (first < 0) first = x; lastX = x; }
+      if (first < 0) continue;
+      if (first < x0) x0 = first;
+      if (lastX > x1) x1 = lastX;
+      if (y < y0) y0 = y;
+      y1 = y;
+    }
+    if (x1 < 0) return null;
+    x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(P - 1, x1 + 1); y1 = Math.min(P - 1, y1 + 1);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    const img = document.createElement('canvas');
+    img.width = w; img.height = h;
+    img.getContext('2d').drawImage(c.canvas, x0, y0, w, h, 0, 0, w, h);
+    return { img, x: x0, y: y0, w, h };
+  }
+  function sliceRig(fac, type, color, P) {
+    const key = fac.id + '|' + color + type + '|' + P;
+    let R = rigCache.get(key);
+    if (R) return R;
+    const unit = fac.units[type];
+    if (!scratch || scratch.width !== P) {
+      scratch = document.createElement('canvas');
+      scratch.width = scratch.height = P;
+      scratchG = scratch.getContext('2d', { willReadFrequently: true });
+    }
+    const c = scratchG, Pu = P / EXT, fig = unit.scale || 1;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, P, P);
+    const layers = [];
+    let cur = { bone: 'root', name: null };
+    const flush = () => {
+      const L = cropLayer(c, P);
+      if (L) layers.push(Object.assign(L, cur));
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, P, P); c.restore();
+    };
+    c.save();
+    c.translate(P / 2, P / 2); c.scale(Pu, Pu);
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    SEG = (bone, name) => { flush(); cur = { bone, name }; };
+    try {
+      base(c, color, fac.trim);
+      if (fig !== 1) { c.translate(0, 0.35); c.scale(fig, fig); c.translate(0, -0.35); }
+      unit.draw(c, { side: color, rig: true });
+      flush();
+    } finally { SEG = null; c.restore(); }
+    R = { layers, bones: boneList(unit.rig), fig, P, Pu };
+    if (rigCache.size > 40) rigCache.clear();
+    rigCache.set(key, R);
+    return R;
+  }
+
+  const TMP = pose0();
+  const MLEGS = { m1: 0, m2: 0.7, m3: PI, m4: PI + 0.7 };
+  class Puppet {
+    constructor(a, s, fac, unit) {
+      this.a = a; this.s = s; this.fac = fac; this.unit = unit; this.def = unit.rig;
+      this.P = Math.max(16, Math.round(a.size * (a.view.dpr || 1) * RIG_RES * EXT));
+      this.R = sliceRig(fac, s.type, s.color, this.P);
+      this.p = {}; this.add = {}; this.W = { root: ID };
+      for (const b of this.R.bones) if (b.parent) { this.p[b.name] = pose0(); this.add[b.name] = pose0(); }
+      const has = n => !!this.p[n];
+      this.gait = this.def.gait || (has('mount') ? 'gallop' : has('legF') ? 'walk' : 'glide');
+      this.hidden = new Set();
+      this.gone = new Set(); // номера слоёв, которые отлетели (рассыпался)
+      this.t = Math.random() * 4000;
+      this.phase = 0; this.walkW = 0; this.airW = 0; this.fwd = 0; this.lvx = 0; this.flail = 0;
+      this.last = null;
+      this.rec = { x: 0, v: 0 }; this.recH = { x: 0, v: 0 }; this.sq = { x: 0, v: 0 };
+      this.jig = {};
+      for (const n in (this.def.jiggle || {})) if (has(n)) this.jig[n] = { x: 0, v: 0 };
+      this.cv = document.createElement('canvas');
+      this.cv.width = this.cv.height = this.P;
+      this.g = this.cv.getContext('2d');
+      this.drawn = null;
+      const k = this.R.Pu * this.R.fig;
+      this.T0 = [k, 0, 0, k, this.P / 2, this.P / 2 + this.R.Pu * 0.35 * (1 - this.R.fig)];
+      this.T0i = inv(this.T0);
+      this.solve();
+    }
+
+    /** Мировые матрицы костей (в координатах рисунка) для текущей позы. */
+    solve() {
+      const W = this.W;
+      for (const b of this.R.bones) {
+        if (!b.parent) continue;
+        const p = this.p[b.name], q = this.add[b.name];
+        const r = p.r + q.r, sx = p.sx * q.sx, sy = p.sy * q.sy;
+        const cs = Math.cos(r), sn = Math.sin(r);
+        const A = cs * sx, B = sn * sx, C = -sn * sy, D = cs * sy;
+        W[b.name] = mul(W[b.parent] || ID, [A, B, C, D, b.x + p.x + q.x - A * b.x - C * b.y, b.y + p.y + q.y - B * b.x - D * b.y]);
+      }
+    }
+    mat(bone) { this.solve(); return this.W[bone] || ID; }
+    /** Точка рисунка (x, y), закреплённая на кости, — где она сейчас (координаты рисунка). */
+    point(bone, x, y) { const m = this.mat(bone); return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+
+    /** Кадр куклы: холст (1 + 2·PAD) клетки; frozen — копия, которая больше не меняется. */
+    frame(frozen) {
+      const now = this.a.scene.time;
+      if (this.drawn !== now) { this.render(); this.drawn = now; }
+      if (!frozen) return this.cv;
+      const c = document.createElement('canvas');
+      c.width = c.height = this.P;
+      c.getContext('2d').drawImage(this.cv, 0, 0);
+      return c;
+    }
+    frameMat(bone) { const W = this.W[bone] || ID; return W === ID ? ID : mul(mul(this.T0, W), this.T0i); }
+    render() {
+      this.solve();
+      const g = this.g, P = this.P;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, P, P);
+      for (let i = 0; i < this.R.layers.length; i++) {
+        const L = this.R.layers[i];
+        if ((L.name && this.hidden.has(L.name)) || this.gone.has(i)) continue;
+        const M = this.frameMat(L.bone);
+        g.setTransform(M[0], M[1], M[2], M[3], M[4], M[5]);
+        g.drawImage(L.img, L.x, L.y);
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+    }
+    /** Точка кадра (пиксели) → координаты доски. */
+    frameToBoard(px, py) {
+      const s = this.s, S = this.a.size, size = S * s.scale;
+      let lx = (px / this.P - 0.5) * S * EXT, ly = (py / this.P - 0.5) * S * EXT - s.pivotY * S;
+      lx *= s.sx * s.scale; ly *= s.sy * s.scale;
+      const cs = Math.cos(s.rot), sn = Math.sin(s.rot);
+      return { x: s.x + s.ox + lx * cs - ly * sn, y: s.y - s.z + s.oy + s.pivotY * size + lx * sn + ly * cs };
+    }
+
+    /* ----------------------------- Позы ----------------------------- */
+    has(bone) { return !!this.p[bone]; }
+    set(bone, v) { const q = this.p[bone]; if (q) Object.assign(q, v); }
+    /** Плавно перейти в позу { кость: { r, x, y, sx, sy } } за ms. Несуществующие кости пропускаются. */
+    to(target, ms, ease) {
+      const from = {}, to = {};
+      for (const n in target) {
+        if (!this.p[n]) continue;
+        from[n] = {}; to[n] = {};
+        for (const k in target[n]) { from[n][k] = this.p[n][k]; to[n][k] = target[n][k]; }
+      }
+      return this.a.tween(ms || 250, e => {
+        for (const n in to) for (const k in to[n]) this.p[n][k] = from[n][k] + (to[n][k] - from[n][k]) * e;
+      }, ease || 'inOutQuad');
+    }
+    /** Вернуться в позу покоя. */
+    rest(ms, ease) { const t = {}; for (const n in this.p) t[n] = pose0(); return this.to(t, ms, ease); }
+    /** Оружие в руке handF под углом A (0 — вверх), плечо armF повёрнуто на th. */
+    grip(A, th) {
+      th = th || 0;
+      if (this.p.armF) this.p.armF.r = th;
+      if (this.p.handF) this.p.handF.r = A - (this.def.grip || 0) - (this.p.armF ? th : 0);
+    }
+    /** Поворот кости, при котором точка end (в покое) смотрит на точку (tx, ty) рисунка. */
+    aimAt(bone, end, tx, ty) {
+      const b = this.R.bones.find(q => q.name === bone);
+      if (!b) return 0;
+      const ip = inv(this.mat(b.parent));
+      const lx = ip[0] * tx + ip[2] * ty + ip[4], ly = ip[1] * tx + ip[3] * ty + ip[5];
+      let d = Math.atan2(ly - b.y, lx - b.x) - Math.atan2(end[1] - b.y, end[0] - b.x);
+      while (d > PI) d -= 2 * PI;
+      while (d < -PI) d += 2 * PI;
+      return d;
+    }
+    /** Подтолкнуть пружинящую кость (крыша, волосы, крона). */
+    kick(bone, v) { const j = this.jig[bone]; if (j) j.v += v; }
+    hide(...names) { names.forEach(n => this.hidden.add(n)); }
+    show(...names) { names.forEach(n => this.hidden.delete(n)); }
+
+    /* --------------------- Реакции (вызываются из K) --------------------- */
+    /** Толчок от удара: направление (угол или вектор на доске) и сила. */
+    hit(dir, power) {
+      let dx, dy;
+      if (typeof dir === 'number') { dx = Math.cos(dir); dy = Math.sin(dir); }
+      else if (dir && (dir.x || dir.y)) { const l = Math.hypot(dir.x, dir.y); dx = dir.x / l; dy = dir.y / l; }
+      else { dx = Math.random() < 0.5 ? -0.6 : 0.6; dy = 0.4; }
+      const p = Math.max(0.3, Math.min(2, power === undefined ? 1 : power));
+      const lx = dx * (this.s.sx < 0 ? -1 : 1);
+      this.rec.v += lx * 0.3 * p * 0.017 / 0.6;
+      this.recH.v += lx * 0.22 * p * 0.013 / 0.6;
+      this.sq.v += Math.max(0.15, dy) * 0.16 * p * 0.024 / 0.6;
+    }
+    /** Падение: руки вверх, голова назад; dir — куда валится на доске (+1 вправо). */
+    fall(dir, ms) {
+      const ls = (dir || 1) * (this.s.sx < 0 ? -1 : 1);
+      const back = ls > 0;
+      return this.to({
+        body: { r: 0.32 * ls }, head: { r: 0.6 * ls },
+        armF: { r: back ? 1.9 : -1.3 }, armB: { r: back ? 1.4 : -1.9 }, handF: { r: 0.4 * ls },
+        legF: { r: 0.55 * ls }, legB: { r: 0.3 * ls },
+        mount: { r: 0.15 * ls }, mhead: { r: -0.45 * ls }, m1: { r: 0.8 }, m2: { r: 0.5 }, m3: { r: -0.6 }, m4: { r: -0.9 },
+        roof: { r: 0.3 * ls }
+      }, (ms || 500) * 0.55, 'outQuad');
+    }
+    /** Выронить слои с именами names (оружие, щит): они отлетают и падают на доску. */
+    drop(names, dir) {
+      const s = this.s;
+      names = [].concat(names);
+      const side = dir || (s.sx < 0 ? -1 : 1);
+      this.solve();
+      for (const L of this.R.layers) {
+        if (!L.name || !names.includes(L.name) || this.hidden.has(L.name)) continue;
+        this.fling(L, side, 1);
+        this.hidden.add(L.name);
+      }
+    }
+    /** Рассыпаться: все части, кроме подставки, разлетаются и падают на доску (скелет). */
+    scatter(dir, power) {
+      const s = this.s, side = dir || (s.sx < 0 ? -1 : 1);
+      this.solve();
+      this.R.layers.forEach((L, i) => {
+        if (L.bone === 'root' || this.gone.has(i) || (L.name && this.hidden.has(L.name))) return;
+        this.fling(L, side, power || 1, true);
+        this.gone.add(i);
+      });
+    }
+    /** Слой в текущей позе → осколок, который летит в сторону side. */
+    fling(L, side, pw, wide) {
+      const a = this.a, s = this.s, S = a.size, u = a.unit;
+      const M = this.frameMat(L.bone);
+      const xs = [], ys = [];
+      for (const [cx, cy] of [[L.x, L.y], [L.x + L.w, L.y], [L.x, L.y + L.h], [L.x + L.w, L.y + L.h]]) {
+        xs.push(M[0] * cx + M[2] * cy + M[4]); ys.push(M[1] * cx + M[3] * cy + M[5]);
+      }
+      const bx = Math.floor(Math.min(...xs)), by = Math.floor(Math.min(...ys));
+      const bw = Math.max(2, Math.ceil(Math.max(...xs)) - bx), bh = Math.max(2, Math.ceil(Math.max(...ys)) - by);
+      const cv = document.createElement('canvas');
+      cv.width = bw; cv.height = bh;
+      const g = cv.getContext('2d');
+      const flip = s.sx < 0 ? -1 : 1;
+      g.setTransform(flip, 0, 0, 1, flip < 0 ? bw : 0, 0);
+      g.transform(1, 0, 0, 1, -bx, -by);
+      g.transform(M[0], M[1], M[2], M[3], M[4], M[5]);
+      g.drawImage(L.img, L.x, L.y);
+      const c = this.frameToBoard(bx + bw / 2, by + bh / 2);
+      const k = S * EXT / this.P * s.scale;
+      const w = bw * k * Math.abs(s.sx), h = bh * k * Math.abs(s.sy);
+      const vx = wide ? (side * a.rand(20, 150) + a.rand(-70, 70)) * u * pw : side * a.rand(60, 150) * u;
+      const vy = wide ? -a.rand(120, 300) * u * pw : -a.rand(200, 330) * u;
+      a.scene.frags.push({
+        img: cv, w, h, cx: 0, cy: 0, poly: [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]],
+        x: c.x, y: c.y, vx, vy, rot: s.rot, vr: (wide ? a.rand(-1, 1) * 12 : side * a.rand(5, 11)),
+        gravity: 1400 * u, drag: 0.3, floor: s.y + S * (0.33 + (wide ? a.rand(0, 0.06) : 0.03)) - Math.min(w, h) * 0.25, bounce: 0.35,
+        age: 0, delay: 0, life: wide ? 1500 + a.rand(0, 400) : 1600, fadeStart: 0.65, alpha: s.alpha, group: { n: 1, resolve() {} }, edge: null
+      });
+    }
+
+    /* ------------------- Жизнь: шаги, дыхание, пружины ------------------- */
+    tick(dt) {
+      if (!(dt > 0)) return;
+      const s = this.s, S = this.a.size, def = this.def;
+      this.t += dt;
+      const x = s.x + s.ox, y = s.y + s.oy;
+      if (!this.last) this.last = { x, y };
+      const dx = x - this.last.x, dy = y - this.last.y;
+      this.last.x = x; this.last.y = y;
+      const dist = Math.hypot(dx, dy), face = s.sx < 0 ? -1 : 1;
+      const v = dist / S / dt * 1000;
+      const air = s.z > S * 0.07;
+      this.walkW += ((air ? 0 : Math.min(1, v / 1.1)) - this.walkW) * Math.min(1, dt / 90);
+      this.airW += ((air ? 1 : 0) - this.airW) * Math.min(1, dt / 60);
+      if (dist > 1e-3) {
+        if (!air) this.phase += dist / (S * (def.stride || 0.3)) * PI;
+        this.fwd += (-dx * face / dist - this.fwd) * Math.min(1, dt / 120);
+      }
+      this.lvx += (dx / S / dt * 1000 * face - this.lvx) * Math.min(1, dt / 60);
+      spring(this.rec, 0, dt, 0.017, 0.32);
+      spring(this.recH, this.rec.x * 0.6, dt, 0.013, 0.22);
+      spring(this.sq, 0, dt, 0.024, 0.35);
+      for (const n in this.jig) {
+        const k = def.jiggle[n];
+        const target = Math.max(-0.45, Math.min(0.45, -this.lvx * 0.08 * k + this.rec.x * 0.9 * k));
+        spring(this.jig[n], target, dt, 0.016, 0.18);
+      }
+      this.motion();
+    }
+    motion() {
+      const A = this.add;
+      for (const n in A) { const q = A[n]; q.r = 0; q.x = 0; q.y = 0; q.sx = 1; q.sy = 1; }
+      const B = n => A[n] || TMP;
+      const t = this.t, w = this.walkW, wa = this.airW, f = this.fwd, ph = this.phase, sw = Math.sin(ph);
+      // дыхание и лёгкое покачивание
+      const br = Math.sin(t / 1700 * PI * 2);
+      B('body').sy *= 1 + 0.012 * br;
+      B('mount').sy *= 1 + 0.01 * br;
+      B('head').r += 0.03 * Math.sin(t / 1300 * PI * 2 + 1);
+      B('armB').r += 0.05 * Math.sin(t / 1500 * PI * 2 + 2);
+      B('armF').r += 0.03 * Math.sin(t / 1700 * PI * 2 + 3);
+      B('mhead').r += 0.04 * Math.sin(t / 1100 * PI * 2);
+      switch (this.gait) {
+        case 'walk': {
+          B('legF').y -= 0.036 * Math.max(0, sw) * w; B('legF').r += 0.28 * sw * w * f;
+          B('legB').y -= 0.036 * Math.max(0, -sw) * w; B('legB').r -= 0.28 * sw * w * f;
+          B('body').y -= 0.014 * Math.abs(sw) * w; B('body').r -= 0.07 * w * f;
+          B('armB').r += 0.35 * sw * w; B('armF').r -= 0.2 * sw * w;
+          B('head').r += 0.035 * Math.sin(ph * 2) * w;
+          if (wa > 0) {
+            B('legF').r += 0.4 * wa; B('legF').y -= 0.04 * wa;
+            B('legB').r -= 0.3 * wa; B('legB').y -= 0.025 * wa;
+            B('armB').r -= 0.5 * wa;
+          }
+          break;
+        }
+        case 'gallop': {
+          for (const n in MLEGS) { const q = B(n), k = Math.sin(ph + MLEGS[n]); q.r += 0.55 * k * w; q.y -= 0.02 * Math.max(0, k) * w; }
+          B('mount').r += 0.07 * Math.sin(ph) * w; B('mount').y -= 0.025 * Math.abs(Math.sin(ph)) * w;
+          B('mhead').r += 0.12 * Math.sin(ph + 0.9) * w;
+          B('body').r -= 0.06 * Math.sin(ph) * w - 0.05 * w * f;
+          if (wa > 0) {
+            B('m1').r += 0.75 * wa; B('m2').r += 0.6 * wa; B('m3').r -= 0.65 * wa; B('m4').r -= 0.8 * wa;
+            B('mount').r -= 0.1 * wa; B('mhead').r -= 0.15 * wa;
+          }
+          break;
+        }
+        case 'glide':
+          B('body').r += 0.05 * sw * w - 0.05 * w * f; B('body').sy *= 1 - 0.035 * Math.abs(sw) * w;
+          B('armB').r += 0.25 * sw * w; B('armF').r -= 0.12 * sw * w;
+          break;
+        case 'heavy':
+          B('body').r += 0.05 * sw * w; B('body').sy *= 1 - 0.04 * Math.abs(sw) * w;
+          B('armF').r -= 0.25 * sw * w; B('armB').r += 0.25 * sw * w;
+          break;
+        case 'float':
+          B('body').y += 0.012 * Math.sin(t / 420); B('body').r += 0.05 * Math.sin(t / 530) - 0.16 * w * f;
+          B('armF').r += 0.12 * Math.sin(t / 380); B('armB').r -= 0.12 * Math.sin(t / 410 + 1);
+          break;
+      }
+      // отдача удара: корпус отклоняется, голова запаздывает, руки взлетают
+      const R = this.rec.x, H = this.recH.x, Q = this.sq.x;
+      const fl = Math.min(1, Math.abs(R) * 3.2);
+      B('body').r += R; B('mount').r += 0.4 * R; B('head').r += 1.2 * H;
+      B('armF').r += 1.1 * fl; B('armB').r -= 1.1 * fl;
+      B('body').sy *= 1 - Q; B('head').y += 0.05 * Q; B('mount').sy *= 1 - 0.6 * Q;
+      // в полёте — болтает руками и ногами
+      if (this.flail > 0) {
+        const k = this.flail, ft = t / 85;
+        B('armF').r += 1.8 * Math.sin(ft) * k; B('armB').r -= 1.8 * Math.sin(ft + 1.7) * k;
+        B('legF').r += 0.7 * Math.sin(ft * 1.3) * k; B('legB').r -= 0.7 * Math.sin(ft * 1.3 + 1) * k;
+        B('head').r += 0.35 * Math.sin(ft * 0.9) * k; B('mhead').r += 0.3 * Math.sin(ft) * k;
+        let i = 0;
+        for (const n in MLEGS) B(n).r += 0.8 * Math.sin(ft * 1.2 + i++ * 1.9) * k;
+      }
+      for (const n in this.jig) B(n).r += this.jig[n].x;
+    }
+  }
+
+  /** Сделать спрайт куклой (если у юнита есть rig). Возвращает куклу или null. */
+  function puppet(a, s) {
+    if (!s) return null;
+    if (s.puppet) return s.puppet;
+    if (typeof document === 'undefined') return null;
+    const fac = facOf(a, s), unit = fac && fac.units[s.type];
+    if (!unit || !unit.rig) return null;
+    const pup = new Puppet(a, s, fac, unit);
+    s.puppet = pup; s.pad = PAD;
+    return pup;
+  }
+  function unpuppet(s) { if (s) { s.puppet = null; s.pad = 0; } }
+  /** Плавная поза куклы спрайта (если спрайт не кукла — ничего не делает). */
+  function pose(a, s, target, ms, ease) { return s && s.puppet ? s.puppet.to(target, ms, ease) : Promise.resolve(); }
+  /** Оружие в руке. У куклы set(ang, th) поворачивает плечо armF на th и кисть так,
+   *  чтобы оружие смотрело под углом ang (0 — вверх, как в rig.grip). Без куклы — картинка
+   *  без оружия и слой, где o.draw(c, ang) рисует оружие с кистью; th тогда не важен. */
+  function wield(a, s, o) {
+    o = o || {};
+    const pp = s.puppet;
+    const w = { pp, ang: o.rest || 0, th: 0, off() {} };
+    if (pp && pp.has('handF')) {
+      w.set = (ang, th) => { w.ang = ang; w.th = th || 0; pp.grip(ang, w.th); };
+      w.rest = ms => pp.to({ armF: { r: 0 }, handF: { r: 0 } }, ms || 220);
+      return w;
+    }
+    s.image = bare(a, s);
+    w.pp = null;
+    w.set = ang => { w.ang = ang; };
+    w.rest = () => Promise.resolve();
+    const offL = o.draw ? attach(a, s, c => o.draw(c, w.ang)) : () => {};
+    w.off = () => { offL(); s.image = null; };
+    return w;
+  }
+  /** Жертва замечает противника: поворачивается к нему и закрывается. */
+  function brace(a) {
+    const v = a.victim, vp = v && v.puppet, s = a.attacker;
+    if (!vp || !s) return;
+    faceDir(a, v, dirSign(a, v, s.x), 220);
+    vp.to({ armF: { r: 0.55 }, handF: { r: -0.35 }, armB: { r: 0.6 }, body: { r: 0.05 }, head: { r: 0.08 }, mhead: { r: -0.1 } }, 380, 'outQuad');
   }
 
   /* ---------------- Спрайты: изображение без оружия, крепления ---------------- */
@@ -412,7 +888,8 @@
     return cv;
   }
 
-  /** Слой, рисующий в системе координат юнита (единичные координаты рисунка). */
+  /** Слой, рисующий в системе координат юнита (единичные координаты рисунка).
+   *  o.bone — рисовать вместе с костью куклы (например, свечение на навершии посоха в руке). */
   function attach(a, s, fn, o) {
     o = o || {};
     const fig = o.fig === undefined ? figOf(a, s) : o.fig;
@@ -426,27 +903,34 @@
       ctx.translate(0, -s.pivotY * S);
       ctx.scale(S, S);
       if (fig !== 1) { ctx.translate(0, 0.35); ctx.scale(fig, fig); ctx.translate(0, -0.35); }
+      if (o.bone && s.puppet) { const m = s.puppet.mat(o.bone); ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]); }
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       fn(ctx);
     }, o.layer || 'over');
   }
 
-  /** Точка рисунка юнита → координаты доски. */
-  function world(a, s, ux, uy) {
+  /** Точка рисунка юнита → координаты доски; bone — точка закреплена на кости куклы. */
+  function world(a, s, ux, uy, bone) {
+    if (bone && s.puppet) [ux, uy] = s.puppet.point(bone, ux, uy);
     const fig = figOf(a, s), S = a.size;
     let x = ux * fig * S, y = ((uy - 0.35) * fig + 0.35) * S - s.pivotY * S;
     x *= s.sx * s.scale; y *= s.sy * s.scale;
     const cs = Math.cos(s.rot), sn = Math.sin(s.rot);
     return { x: s.x + s.ox + x * cs - y * sn, y: s.y - s.z + s.oy + s.pivotY * S * s.scale + x * sn + y * cs };
   }
-  /** Координаты доски → точка рисунка юнита. */
-  function local(a, s, wx, wy) {
+  /** Координаты доски → точка рисунка юнита; bone — в системе кости куклы (для того, что крепится к ней). */
+  function local(a, s, wx, wy, bone) {
     const fig = figOf(a, s), S = a.size;
     const dx = wx - (s.x + s.ox), dy = wy - (s.y - s.z + s.oy + s.pivotY * S * s.scale);
     const cs = Math.cos(-s.rot), sn = Math.sin(-s.rot);
     let x = (dx * cs - dy * sn) / (s.sx * s.scale || 1), y = (dx * sn + dy * cs) / (s.sy * s.scale || 1);
     y += s.pivotY * S;
-    return { x: x / S / fig, y: (y / S - 0.35) / fig + 0.35 };
+    const p = { x: x / S / fig, y: (y / S - 0.35) / fig + 0.35 };
+    if (bone && s.puppet) {
+      const m = inv(s.puppet.mat(bone));
+      return { x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] };
+    }
+    return p;
   }
   /** Угол поворота оружия (0 — вверх), чтобы оно смотрело вдоль (dx, dy) на доске; lim — ограничение отклонения от горизонтали. */
   function aim(s, dx, dy, lim) {
@@ -490,7 +974,11 @@
     if (d < 1) return Promise.resolve();
     const ms = o.ms || Math.min(900, 160 + d / a.size * 230 / (o.speed || 1));
     const steps = Math.max(1, Math.round(d / (a.size * (o.stride || 0.35))));
-    return a.moveTo(s, x, y, ms, o.ease || 'linear', { hop: (o.hop === undefined ? 4 : o.hop) * a.unit, waddle: o.waddle === undefined ? 0.06 : o.waddle, steps });
+    // у куклы шагают ноги — подпрыгивать и раскачиваться всем телом почти не нужно
+    const g = s.puppet && s.puppet.gait;
+    const kh = g === 'walk' || g === 'gallop' ? 0.3 : g === 'glide' || g === 'float' ? 0.5 : 1;
+    const kw = g === 'walk' || g === 'gallop' ? 0.25 : g === 'glide' ? 0.5 : 1;
+    return a.moveTo(s, x, y, ms, o.ease || 'linear', { hop: (o.hop === undefined ? 4 : o.hop) * a.unit * kh, waddle: (o.waddle === undefined ? 0.06 : o.waddle) * kw, steps });
   }
   /** Дойти до клетки хода и встать лицом к зрителю. */
   async function finish(a, o) {
@@ -506,6 +994,18 @@
   async function knockBack(a, v, dir, o) {
     o = o || {};
     const S = a.size;
+    // скелет рассыпается на кости
+    if (v.puppet && v.puppet.def.scatter) {
+      v.puppet.scatter(dir, 1);
+      a.sound('rattle'); a.sound('thud');
+      dust(a, v.x + dir * S * 0.15, v.y + S * 0.33, { count: 7 });
+      if (o.stay) return;
+      await a.wait(o.hold || 380);
+      await a.animate(v, { alpha: 0 }, o.fade || 320);
+      return;
+    }
+    // кукла роняет оружие и щит, взмахивает руками
+    if (v.puppet) { v.puppet.drop(['weapon', 'shield'], dir); v.puppet.fall(dir, o.ms || 560); }
     v.pivotY = 0.4;
     const x0 = v.x, dist = (o.dist === undefined ? 0.3 : o.dist) * S;
     const t0 = v.tintAmount || 0;
@@ -527,17 +1027,23 @@
     const x0 = v.x, y0 = v.y, z0 = v.z, r0 = v.rot;
     const dx = (o.dx || 0) * S, dy = (o.dy || 0) * S, h = (o.h === undefined ? 1 : o.h) * S, spin = o.spin || 0;
     v.ox = 0; v.oy = 0;
+    // скелет разлетается на кости сразу, остальные болтают руками и ногами в полёте
+    const scat = v.puppet && v.puppet.def.scatter;
+    if (scat) { v.puppet.scatter(Math.sign(dx) || undefined, 1.4); a.sound('rattle'); }
+    else if (v.puppet) { v.puppet.drop(['weapon', 'shield'], Math.sign(dx) || undefined); v.puppet.flail = 1; }
     return a.tween(o.ms || 800, (e, t) => {
       v.x = x0 + dx * t; v.y = y0 + dy * t;
       v.z = z0 * (1 - t) + 4 * h * t * (1 - t);
       v.rot = r0 + spin * t;
-      if (o.fade !== false && t > 0.7) v.alpha = 1 - (t - 0.7) / 0.3;
+      if (scat) v.alpha = Math.max(0, 1 - t * 5);
+      else if (o.fade !== false && t > 0.7) v.alpha = 1 - (t - 0.7) / 0.3;
     }, 'linear');
   }
   /** Обуглиться и осыпаться пеплом. */
   async function ash(a, v, o) {
     o = o || {};
     const S = a.size, u = a.unit;
+    if (v.puppet) v.puppet.to({ armF: { r: 2.1 }, armB: { r: -2.1 }, head: { r: 0.3 }, body: { r: 0.08 }, mhead: { r: -0.4 } }, 220, 'outQuad');
     v.tint = '#1b120c';
     const t0 = v.tintAmount || 0;
     await a.tween(o.ms || 380, e => {
@@ -631,9 +1137,11 @@
   }
 
   const K = {
-    bevel: true, // кромки света и тени у деталей (выключите для плоской заливки)
+    bevel: true,   // кромки света и тени у деталей (выключите для плоской заливки)
+    puppets: true, // кукольная анимация: юниты с rig двигают руками, ногами и головой
     OUT, LW, PI, tone, rgba, sh, paint, stroke, limb, glow, part, W, base,
     factions, faction, makeSet, drawUnit, wrap,
+    at, puppet, unpuppet, brace, pose, wield, Puppet, PAD,
     bare, attach, world, local, tip, aim, face, faceDir, unface, stand, walk, finish, dirSign,
     dust, knockBack, launch, ash, hit, leaves, bolt, drawBolt, skull, horn
   };

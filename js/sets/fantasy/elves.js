@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
   const LC = root.LC, K = LC.Fantasy;
-  const { sh, paint, stroke, glow, limb, part: P, W, PI, OUT, LW } = K;
+  const { sh, paint, stroke, glow, limb, part: P, W, PI, OUT, LW, at } = K;
 
   const GREEN = '#3f8a4a', GREEN_D = '#2c6338', LEAF = '#6dbb4f', LEAF_L = '#9ad86a', CLOAK = '#2f5e3e', GOLD = '#e0bc58';
   const SILVER = '#dfe6ea', SKIN = '#f3d6bc', HAIR = '#f1dc96', HAIR_S = '#e8edf3', BARK = '#7a5a3a', BARK_D = '#5a4029';
@@ -81,42 +81,57 @@
   // лук держат за рукоять: H — кисть, лук смещён так, что рукоять в кисти
   const ARCH_H = [-0.22, 0.0], GRIP = 0.049, ARROW_L = 0.28;
   function archer(c, o) {
+    at('head');
     elfHair(c, 0, -0.16, 0.074, HAIR, 2.2);
+    at('body');
     c.save(); c.translate(0.1, -0.03); c.rotate(0.3);
     paint(c, '#f2ecd8', q => { [-0.022, 0, 0.022].forEach(x => sh.poly(q, [x - 0.013, -0.1, x, -0.165, x + 0.013, -0.1])); }, { lw: 0.008 });
     paint(c, LEATHER, q => sh.rrect(q, -0.038, -0.11, 0.038, 0.13, 0.016), { lw: 0.014 });
     stroke(c, GOLD, 0.01, q => { sh.line(q, [-0.036, -0.08, 0.036, -0.08]); sh.line(q, [-0.036, 0.1, 0.036, 0.1]); });
     c.restore();
     P.legs(c, '#6b5a3c', BOOT, { w: 0.05, gap: 0.018 });
+    at('body');
     paint(c, GREEN, q => sh.skirt(q, 0.095, 0.125, 0.08, 0.235));
     paint(c, GREEN, q => sh.torso(q, 0.115, 0.09, -0.07, 0.11));
     paint(c, GOLD, q => leaf(q, 0, 0.05, 0.08, -PI / 2, 0.016), { lw: 0.01 });
     paint(c, LEATHER, q => sh.poly(q, [0.1, -0.07, 0.125, -0.05, -0.08, 0.1, -0.1, 0.08]), { lw: 0.012 });
     P.belt(c, LEATHER, 0.1, 0.095, GOLD);
     paint(c, CLOAK, q => { q.moveTo(-0.13, -0.02); q.quadraticCurveTo(-0.13, -0.095, 0, -0.095); q.quadraticCurveTo(0.13, -0.095, 0.13, -0.02); q.lineTo(0.09, 0.02); q.lineTo(0, -0.025); q.lineTo(-0.09, 0.02); q.closePath(); });
+    at('handF', 'weapon');
     if (!o.bare) { c.save(); c.translate(ARCH_H[0] + GRIP, ARCH_H[1]); W.bow(c, 0.46, 0, BOW); c.restore(); }
+    at('armF');
     P.arm(c, GREEN_D, -0.11, -0.045, ARCH_H[0], ARCH_H[1], 0.045);
     P.hand(c, SKIN, ARCH_H[0], ARCH_H[1], 0.028);
+    at('armB');
     P.arm(c, GREEN_D, 0.11, -0.045, 0.15, 0.07, 0.045);
     P.hand(c, SKIN, 0.155, 0.08, 0.028);
+    at('head');
     elfHead(c, 0, -0.16, 0.074, { band: GREEN_D });
   }
 
   function stagRider(c, o) {
     // всадник (за шеей оленя)
+    at('body');
     paint(c, CLOAK, q => sh.torso(q, 0.1, 0.08, -0.19, 0.08, 0.14));
     paint(c, GOLD, q => leaf(q, 0.14, -0.08, 0.07, -PI / 2, 0.014), { lw: 0.01 });
-    c.save(); c.translate(0.27, 0.05); W.spear(c, 0.52, { wood: BARK, blade: SILVER }); c.restore();
+    at('armF');
     P.arm(c, GREEN_D, 0.21, -0.15, 0.27, 0.02, 0.045);
     P.hand(c, SKIN, 0.27, 0.02, 0.028);
+    at('head');
     elfHead(c, 0.145, -0.265, 0.062, { band: GREEN_D });
     // олень
+    at('mount');
     paint(c, STAG, q => sh.ell(q, 0.13, 0.18, 0.2, 0.11));
-    paint(c, STAG, q => { [-0.11, -0.045, 0.19, 0.25].forEach(x => sh.rrect(q, x, 0.2, x + 0.034, 0.33, 0.014)); });
-    paint(c, '#3a2e24', q => { [-0.11, -0.045, 0.19, 0.25].forEach(x => sh.rrect(q, x - 0.004, 0.315, x + 0.038, 0.345, 0.008)); }, { lw: 0.01 });
+    [['m1', -0.11], ['m2', -0.045], ['m3', 0.19], ['m4', 0.25]].forEach(([b, x]) => {
+      at(b);
+      paint(c, STAG, q => sh.rrect(q, x, 0.2, x + 0.034, 0.33, 0.014));
+      paint(c, '#3a2e24', q => sh.rrect(q, x - 0.004, 0.315, x + 0.038, 0.345, 0.008), { lw: 0.01 });
+    });
+    at('mount');
     paint(c, GREEN, q => { q.moveTo(0.0, 0.1); q.quadraticCurveTo(0.15, 0.05, 0.3, 0.12); q.lineTo(0.29, 0.24); q.quadraticCurveTo(0.15, 0.27, 0.03, 0.24); q.closePath(); });
     stroke(c, GOLD, 0.012, q => { q.moveTo(0.03, 0.225); q.quadraticCurveTo(0.15, 0.255, 0.28, 0.225); });
     // рога (дальний — темнее, за головой)
+    at('mhead');
     limb(c, K.tone(ANTLER, -0.2), 0.017, [-0.13, -0.19, -0.11, -0.29, -0.05, -0.35, 0.02, -0.38]);
     limb(c, K.tone(ANTLER, -0.2), 0.013, [-0.11, -0.28, -0.14, -0.36]);
     limb(c, K.tone(ANTLER, -0.2), 0.013, [-0.06, -0.345, -0.06, -0.42]);
@@ -140,25 +155,38 @@
     c.fillStyle = '#2a1e18'; c.beginPath(); sh.ell(c, -0.328, -0.08, 0.016, 0.012); c.fill();
     P.eyes(c, -0.205, -0.135, 0, 0.014, '#1f2a20');
     paint(c, '#9ad8ff', q => sh.circle(q, -0.205, -0.137, 0.005), { line: false, flat: true });
+    // копьё — перед оленем
+    at('handF', 'weapon');
+    c.save(); c.translate(0.27, 0.05); W.spear(c, 0.52, { wood: BARK, blade: SILVER }); c.restore();
+    at('handF');
+    P.hand(c, SKIN, 0.27, 0.02, 0.028);
+    at('body');
     P.hand(c, SKIN, 0.05, -0.04, 0.024);
     stroke(c, GOLD, 0.01, q => sh.line(q, [0.05, -0.04, -0.13, -0.07]));
   }
 
   function druid(c, o) {
+    at('head');
     elfHair(c, 0, -0.16, 0.074, HAIR_S, 2.8);
+    at('handF', 'weapon');
     c.save(); c.translate(-0.2, 0.33); W.staff(c, 0.62, { wood: BARK, bend: -0.03 }); c.restore();
     glow(c, -0.2, -0.31, 0.1, '#b8ff7a', 0.9);
     paint(c, LEAF, q => { for (let i = 0; i < 6; i++) leaf(q, -0.2, -0.29, 0.07, -PI / 2 + (i - 2.5) * 0.55, 0.014); }, { lw: 0.009 });
     paint(c, '#e8ffb0', q => sh.circle(q, -0.2, -0.3, 0.022), { lw: 0.01 });
+    at('body');
     paint(c, MOSS, q => sh.robe(q, 0.12, 0.24, -0.07, 0.35));
     paint(c, K.tone(MOSS, -0.25), q => sh.poly(q, [-0.04, -0.06, 0.04, -0.06, 0.075, 0.34, -0.075, 0.34]), { lw: 0.014 });
     paint(c, LEAF, q => { for (let y = 0.06; y < 0.32; y += 0.075) leaf(q, 0, y, 0.05, -PI / 2, 0.012); }, { lw: 0.008 });
     stroke(c, BARK, 0.016, q => { q.moveTo(-0.11, 0.06); q.quadraticCurveTo(0, 0.09, 0.11, 0.06); });
+    at('armF');
     P.arm(c, MOSS, -0.11, -0.04, -0.2, 0.04, 0.05);
     P.hand(c, SKIN, -0.2, 0.045, 0.028);
+    at('armB');
     P.arm(c, MOSS, 0.11, -0.04, 0.16, 0.08, 0.05);
     P.hand(c, SKIN, 0.162, 0.088, 0.028);
+    at('body');
     paint(c, LEAF, q => { for (let i = 0; i < 9; i++) leaf(q, -0.11 + i * 0.0275, -0.075 + Math.abs(i - 4) * 0.006, 0.07, PI / 2 + (i - 4) * 0.18, 0.016); }, { lw: 0.009 });
+    at('head');
     elfHead(c, 0, -0.16, 0.074, { hair: HAIR_S, eye: '#3f9a5a' });
     limb(c, BARK, 0.014, [-0.045, -0.225, -0.08, -0.3, -0.07, -0.35]);
     limb(c, BARK, 0.011, [-0.075, -0.29, -0.12, -0.32]);
@@ -183,6 +211,7 @@
       q.quadraticCurveTo(0.14, 0.3, 0.11, 0.18); q.closePath();
     });
     const trunk = q => { q.moveTo(-0.13, 0.25); q.quadraticCurveTo(-0.09, 0.05, -0.15, -0.16); q.lineTo(0.15, -0.16); q.quadraticCurveTo(0.09, 0.05, 0.13, 0.25); q.closePath(); };
+    at('body');
     paint(c, BARK, trunk);
     c.save(); c.beginPath(); trunk(c); c.clip();
     stroke(c, 'rgba(40,26,14,0.55)', 0.011, q => {
@@ -192,14 +221,18 @@
     });
     c.restore();
     paint(c, LEAF, q => { sh.ell(q, 0.09, 0.15, 0.03, 0.018); sh.ell(q, -0.09, 0.2, 0.025, 0.014); }, { lw: 0.009 });
+    at('armB');
     limb(c, BARK, 0.045, [0.12, -0.06, 0.21, -0.13, 0.25, -0.25]);
     limb(c, BARK, 0.018, [0.21, -0.13, 0.28, -0.15]);
     paint(c, LEAF, q => { leaf(q, 0.25, -0.25, 0.08, -1.2, 0.018); leaf(q, 0.28, -0.15, 0.07, -0.3, 0.016); }, { lw: 0.009 });
+    at('armF', 'weapon');
     if (!o.bare) { c.save(); c.translate(TR_SH[0], TR_SH[1]); c.rotate(TR_REST); branchArm(c, TR_LEN); c.restore(); }
+    at('head');
     blob(c, GREEN, [[-0.15, -0.22, 0.12], [0, -0.3, 0.15], [0.15, -0.23, 0.12], [-0.08, -0.37, 0.1], [0.09, -0.38, 0.1], [0, -0.17, 0.11]]);
     paint(c, LEAF, q => { sh.circle(q, -0.12, -0.3, 0.06); sh.circle(q, -0.02, -0.4, 0.055); sh.circle(q, 0.08, -0.32, 0.05); }, { line: false });
     paint(c, LEAF_L, q => { sh.circle(q, -0.13, -0.32, 0.028); sh.circle(q, -0.03, -0.42, 0.025); }, { line: false, bevel: false });
     paint(c, '#ffd6e8', q => { [[-0.17, -0.2], [0.13, -0.28], [0.02, -0.25], [0.16, -0.17]].forEach(([x, y]) => sh.circle(q, x, y, 0.014)); }, { lw: 0.008 });
+    at('body');
     stroke(c, 'rgba(30,18,8,0.9)', 0.018, q => { sh.line(q, [-0.08, -0.06, -0.02, -0.03]); sh.line(q, [0.08, -0.06, 0.02, -0.03]); });
     P.glowEyes(c, 0, 0.0, 0.048, 0.016, '#d8ff6a');
     paint(c, '#1e140c', q => sh.ell(q, 0, 0.085, 0.035, 0.022), { lw: 0.01 });
@@ -207,23 +240,30 @@
 
   const PR_TOP = [-0.2, -0.33];
   function priestess(c, o) {
+    at('head');
     elfHair(c, 0, -0.16, 0.074, HAIR_S, 3.2);
+    at('handF', 'weapon');
     c.save(); c.translate(-0.2, 0.33); W.staff(c, 0.6, { wood: '#d9dde6', w: 0.022 }); c.restore();
     glow(c, PR_TOP[0], PR_TOP[1], 0.13, MOON, 0.85);
     c.save(); c.translate(PR_TOP[0], PR_TOP[1]); c.rotate(-0.5);
     paint(c, '#f4f8ff', q => crescent(q, 0, 0, 0.065), { lw: 0.012 });
     c.restore();
+    at('body');
     paint(c, WHITE, q => sh.robe(q, 0.12, 0.25, -0.07, 0.35));
     paint(c, MOON, q => sh.poly(q, [-0.03, -0.06, 0.03, -0.06, 0.08, 0.345, -0.08, 0.345]), { lw: 0.014 });
     paint(c, VIOLET, q => sh.poly(q, [-0.11, 0.05, 0.11, 0.05, 0.1, 0.09, -0.1, 0.09]), { lw: 0.012 });
     paint(c, SILVER, q => sh.circle(q, 0, 0.07, 0.022), { lw: 0.01 });
+    at('armF');
     P.arm(c, WHITE, -0.11, -0.04, -0.2, 0.04, 0.05);
     P.hand(c, SKIN, -0.2, 0.045, 0.028);
+    at('armB');
     P.arm(c, WHITE, 0.11, -0.04, 0.18, -0.09, 0.05);
     P.hand(c, SKIN, 0.185, -0.1, 0.028);
     glow(c, 0.19, -0.16, 0.07, MOON, 0.95);
     paint(c, '#ffffff', q => { for (let k = 0; k < 8; k++) { const r = k % 2 ? 0.01 : 0.028, an = k * PI / 4 - PI / 2; k ? q.lineTo(0.19 + Math.cos(an) * r, -0.16 + Math.sin(an) * r) : q.moveTo(0.19 + Math.cos(an) * r, -0.16 + Math.sin(an) * r); } q.closePath(); }, { lw: 0.007 });
+    at('body');
     paint(c, MOON, q => { q.moveTo(-0.12, -0.02); q.quadraticCurveTo(-0.12, -0.095, 0, -0.095); q.quadraticCurveTo(0.12, -0.095, 0.12, -0.02); q.quadraticCurveTo(0, -0.05, -0.12, -0.02); q.closePath(); }, { lw: 0.014 });
+    at('head');
     elfHead(c, 0, -0.16, 0.074, { hair: HAIR_S, eye: '#5a7ad0' });
     c.save(); c.translate(0, -0.235); c.rotate(-PI / 2);
     paint(c, SILVER, q => crescent(q, 0, 0, 0.034), { lw: 0.01 });
@@ -233,21 +273,29 @@
 
   const KG = [-0.235, 0.055];
   function forestKing(c, o) {
+    at('head');
     elfHair(c, 0, -0.165, 0.078, HAIR, 2.6);
+    at('body');
     paint(c, CLOAK, q => sh.robe(q, 0.17, 0.27, -0.085, 0.35));
     P.legs(c, GREEN_D, BOOT, { w: 0.06 });
+    at('body');
     paint(c, GREEN, q => sh.skirt(q, 0.12, 0.16, 0.1, 0.27));
     stroke(c, GOLD, 0.012, q => { q.moveTo(-0.155, 0.262); q.quadraticCurveTo(0, 0.29, 0.155, 0.262); });
     paint(c, GOLD, q => sh.torso(q, 0.15, 0.12, -0.085, 0.13));
     paint(c, GREEN, q => sh.poly(q, [-0.07, -0.07, 0.07, -0.07, 0.06, 0.12, -0.06, 0.12]), { lw: 0.013 });
     paint(c, GOLD, q => { leaf(q, 0, 0.09, 0.15, -PI / 2, 0.025); }, { lw: 0.011 });
     P.belt(c, BARK_D, 0.125, 0.12, GOLD);
+    at('armF');
     P.arm(c, GREEN, -0.15, -0.05, KG[0], KG[1], 0.055);
     P.hand(c, SKIN, KG[0], KG[1], 0.03);
+    at('handF', 'weapon');
     if (!o.bare) { c.save(); c.translate(KG[0], KG[1]); c.rotate(0.3); W.glaive(c, 0.135, GLAIVE); c.restore(); }
+    at('armB');
     P.arm(c, GREEN, 0.15, -0.05, 0.19, 0.1, 0.055);
     P.hand(c, SKIN, 0.19, 0.105, 0.03);
+    at('body');
     paint(c, GOLD, q => { leaf(q, -0.11, -0.07, 0.11, PI + 0.5, 0.03); leaf(q, 0.11, -0.07, 0.11, -0.5, 0.03); }, { lw: 0.012 });
+    at('head');
     elfHead(c, 0, -0.165, 0.078, { hair: HAIR, eye: '#2f8a5a' });
     [-1, 1].forEach(sg => {
       limb(c, GOLD, 0.016, [sg * 0.045, -0.235, sg * 0.08, -0.3, sg * 0.07, -0.37]);
@@ -263,15 +311,26 @@
   // ЛУЧНИЦА: два выстрела; жертва со стрелами медленно падает.
   async function archerCapture(a) {
     const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
-    s.image = K.bare(a, s);
     let rb = 0, pull = 0, nocked = false;
+    // кукла: лук рисуется на кисти (тетива натягивается), рука с луком смотрит на цель, вторая тянет тетиву
+    const pp = s.puppet && s.puppet.has('handF') ? s.puppet : null;
+    if (pp) pp.hide('weapon'); else s.image = K.bare(a, s);
     const off = K.attach(a, s, c => {
-      c.save(); c.translate(ARCH_H[0], ARCH_H[1]); c.rotate(rb);
+      let fr = 0;
+      if (pp) { const m = pp.mat('handF'); fr = Math.atan2(m[1], m[0]); }
+      c.save(); c.translate(ARCH_H[0], ARCH_H[1]); c.rotate(rb - fr);
       c.save(); c.translate(GRIP, 0); W.bow(c, 0.46, pull, BOW); c.restore();
       if (nocked) { c.save(); c.translate(GRIP + 0.03 + pull - ARROW_L, 0); c.rotate(PI); W.arrow(c, ARROW_L); c.restore(); }
       c.restore();
       P.hand(c, SKIN, ARCH_H[0], ARCH_H[1], 0.028);
-    });
+    }, { bone: 'handF' });
+    const hand = () => pp ? pp.point('handF', ARCH_H[0], ARCH_H[1]) : ARCH_H;
+    // вторая рука — к тетиве
+    const draw = () => {
+      if (!pp) return;
+      const h = hand(), k = GRIP + 0.03 + pull;
+      pp.set('armB', { r: pp.aimAt('armB', [0.155, 0.08], h[0] + Math.cos(rb) * k, h[1] + Math.sin(rb) * k) });
+    };
     const stuck = [];
     const offS = K.attach(a, v, c => { for (const st of stuck) { c.save(); c.translate(st.x, st.y); c.rotate(st.ang); W.arrow(c, 0.2, { head: false }); c.restore(); } });
     await K.face(a, s, v.x);
@@ -285,14 +344,19 @@
       nocked = true;
       const tg = target();
       const rb1 = aimAt(tg), rb0 = rb;
-      await a.tween(shot ? 220 : 340, e => { rb = a.lerp(rb0, rb1, e); pull = 0.12 * e; }, 'outQuad');
+      const ar0 = pp ? pp.p.armF.r : 0, b0 = pp ? pp.p.body.r : 0;
+      await a.tween(shot ? 220 : 340, e => {
+        rb = a.lerp(rb0, rb1, e); pull = 0.12 * e;
+        if (pp) { pp.set('armF', { r: a.lerp(ar0, rb1 * 0.9, e) }); pp.set('body', { r: a.lerp(b0, 0.06, e) }); pp.set('head', { r: a.lerp(0, rb1 * 0.3, e) }); draw(); }
+      }, 'outQuad');
       await a.wait(shot ? 60 : 160);
       // выстрел
-      const tx = GRIP + 0.03 + pull - ARROW_L;
-      const p = K.world(a, s, ARCH_H[0] + Math.cos(rb) * tx, ARCH_H[1] + Math.sin(rb) * tx);
+      const tx = GRIP + 0.03 + pull - ARROW_L, h0 = hand();
+      const p = K.world(a, s, h0[0] + Math.cos(rb) * tx, h0[1] + Math.sin(rb) * tx);
       nocked = false;
       a.sound('arrow');
-      a.tween(160, (e, t) => { pull = 0.12 * (1 - t) * Math.cos(t * 18) * (1 - t); });
+      if (pp) pp.hit(0, 0.4);
+      a.tween(160, (e, t) => { pull = 0.12 * (1 - t) * Math.cos(t * 18) * (1 - t); draw(); });
       const ang = Math.atan2(tg.y - p.y, tg.x - p.x), dist = Math.hypot(tg.x - p.x, tg.y - p.y);
       let ax = p.x, ay = p.y;
       const offF = a.layer(ctx => { ctx.translate(ax, ay); ctx.rotate(ang); ctx.scale(S, S); W.arrow(ctx, ARROW_L); });
@@ -311,10 +375,13 @@
       a.burst(tg.x, tg.y, { count: 6, colors: ['#f2ecd8', LEAF], shape: 'square', speed: 110, size: 2, life: 420, gravity: 420 });
       await a.wait(shot ? 120 : 200);
     }
-    a.tween(260, e => { rb = rb * (1 - e); });
+    const rbE = rb;
+    a.tween(260, e => { rb = rbE * (1 - e); });
+    K.pose(a, s, { armF: { r: 0 }, armB: { r: 0 }, body: { r: 0 }, head: { r: 0 } }, 300, 'inOutQuad');
     a.decal('arrows', a.victimAt.x, a.victimAt.y, { n: 2, color: '#f2ecd8', r: 0.3 });
     await K.knockBack(a, v, K.dirSign(a, s, v.x), { dist: 0.18, ms: 900 });
     offS(); off(); s.image = null;
+    if (pp) pp.show('weapon');
     await K.finish(a, { hop: 3 });
   }
 
@@ -324,13 +391,21 @@
     const st = K.stand(a, 0.4), dir = st.dir;
     await K.faceDir(a, s, dir);
     s.pivotY = 0.4;
+    const pp = s.puppet;
+    // встаёт на дыбы и бьёт передними копытами
     for (let i = 0; i < 2; i++) {
       a.sound('thud');
       K.dust(a, s.x + dir * S * 0.2, s.y + S * 0.33, { count: 4, speed: 50 });
-      await a.tween(170, (e, t) => { s.rot = -dir * 0.13 * Math.sin(PI * t); });
+      await a.tween(170, (e, t) => {
+        const k = Math.sin(PI * t);
+        s.rot = -dir * 0.06 * k;
+        if (pp) { pp.set('mount', { r: 0.22 * k }); pp.set('m1', { r: 0.8 * k }); pp.set('m2', { r: 0.5 * k }); pp.set('mhead', { r: 0.2 * k }); pp.set('body', { r: -0.15 * k }); }
+      });
     }
     a.sound('whoosh');
-    await a.tween(180, e => { s.rot = dir * 0.16 * e; });
+    // рога вниз, всадник пригибается с копьём наперевес
+    K.pose(a, s, { mhead: { r: -0.35 }, mount: { r: -0.06 }, body: { r: -0.2 }, head: { r: -0.1 }, armF: { r: 1.4 }, handF: { r: -2.6 } }, 180, 'outQuad');
+    await a.tween(180, e => { s.rot = dir * 0.08 * e; });
     const x0 = s.x, y0 = s.y, d = Math.hypot(st.x - x0, st.y - y0);
     a.tremble(v, 700, 1.2);
     const trail = a.layer(() => { if (Math.random() < 0.5) K.dust(a, s.x - dir * S * 0.15, s.y + S * 0.33, { count: 1, speed: 30, size: 6 }); });
@@ -347,8 +422,11 @@
     // рога вверх — жертва взлетает
     const toss = K.launch(a, v, { dx: dir * 0.55, dy: -0.15, h: 1.5, spin: dir * 9, ms: 950 });
     const lv = a.layer(() => { if (v.visible && Math.random() < 0.4) a.emit({ x: v.x, y: v.y - v.z, vx: a.rand(-30, 30) * u, vy: a.rand(10, 40) * u, size: 3 * u, color: a.pick([LEAF, LEAF_L, GOLD]), shape: 'shard', life: 700, gravity: 80 * u, vr: 6 }); });
-    await a.tween(200, e => { s.rot = dir * a.lerp(0.16, -0.32, e); s.ox = dir * 6 * u * e; }, 'outQuad');
-    await a.tween(300, e => { s.rot = dir * a.lerp(-0.32, 0, e); s.ox = dir * 6 * u * (1 - e); }, 'inOutQuad');
+    K.pose(a, s, { mhead: { r: 0.55 }, mount: { r: 0.18 }, m1: { r: 0.6 }, m3: { r: -0.3 }, body: { r: 0.12 }, head: { r: 0.15 }, armF: { r: 2.3 }, handF: { r: -2.1 } }, 200, 'outBack')
+      .then(() => K.pose(a, s, { mhead: { r: 0 }, mount: { r: 0 }, m1: { r: 0 }, m3: { r: 0 }, body: { r: 0 }, head: { r: 0 } }, 320, 'inOutQuad'))
+      .then(() => K.pose(a, s, { armF: { r: 0 }, handF: { r: 0 } }, 300, 'inOutQuad'));
+    await a.tween(200, e => { s.rot = dir * a.lerp(0.08, -0.12, e); s.ox = dir * 6 * u * e; }, 'outQuad');
+    await a.tween(300, e => { s.rot = dir * a.lerp(-0.12, 0, e); s.ox = dir * 6 * u * (1 - e); }, 'inOutQuad');
     await toss;
     lv();
     a.sound('spark');
@@ -362,11 +440,13 @@
     const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
     await K.face(a, s, v.x);
     let gl = 0;
-    const offG = K.attach(a, s, c => glow(c, -0.2, -0.3, 0.16 + 0.02 * Math.sin(a.scene.time / 60), '#b8ff7a', gl));
+    const offG = K.attach(a, s, c => glow(c, -0.2, -0.3, 0.16 + 0.02 * Math.sin(a.scene.time / 60), '#b8ff7a', gl), { bone: 'handF' });
     a.sound('magic');
+    // посох вверх, ладонь к земле — зовёт корни
+    K.pose(a, s, { armF: { r: 1.1 }, handF: { r: -1.0 }, armB: { r: 0.9 }, head: { r: 0.12 } }, 420, 'outBack');
     await a.tween(420, e => {
       gl = e; s.z = 4 * u * e;
-      const p = K.world(a, s, -0.2, -0.3);
+      const p = K.world(a, s, -0.2, -0.3, 'handF');
       if (Math.random() < 0.6) a.emit({ x: p.x + a.rand(-6, 6) * u, y: p.y + a.rand(-6, 6) * u, vy: -a.rand(20, 50) * u, size: a.rand(2, 3) * u, color: a.pick([LEAF_L, '#e8ffb0']), shape: 'glow', blend: 'lighter', life: 500 });
     });
     const gy = v.y + S * 0.34;
@@ -405,6 +485,8 @@
       ctx.restore();
     });
     a.sound('crumble');
+    // удар посохом оземь
+    K.pose(a, s, { armF: { r: 0.25 }, handF: { r: -0.25 }, body: { r: -0.1 }, head: { r: -0.08 } }, 120, 'inQuad');
     K.dust(a, v.x, gy, { count: 10, speed: 70 });
     a.tremble(v, 1600, 1);
     await a.tween(700, e => { grow = e; hole = e * 0.9; }, 'outQuad');
@@ -412,6 +494,8 @@
     await a.tween(250, e => { v.tintAmount = 0.35 * e; });
     // утаскивают под землю
     a.sound('growl');
+    // тянет обеими руками вниз
+    K.pose(a, s, { armB: { r: 1.6 }, armF: { r: 0.9 }, handF: { r: -0.9 }, body: { r: -0.12 } }, 300, 'outQuad');
     a.impact(v.x, v.y, { power: 0.8, dir: PI / 2, lines: false, shake: 3 });
     v.clip = (ctx, S2) => ctx.rect(-S2, -S2 * 2, S2 * 2, S2 * 2.34 - sink);
     await a.tween(750, e => { sink = e * S * 0.9; v.oy = sink; hole = 0.9 + 0.1 * Math.sin(PI * e); }, 'inQuad');
@@ -435,6 +519,7 @@
       }
     });
     a.sound('spark');
+    K.pose(a, s, { armF: { r: 0 }, handF: { r: 0 }, armB: { r: 0 }, body: { r: 0 }, head: { r: 0 } }, 400, 'inOutQuad');
     a.tween(400, e => { hole = 1 - e; }).then(offHole);
     for (const f of flowers) { a.tween(260, e => { f.k = e; }, 'outBack'); await a.wait(70); }
     a.burst(v.x, gy - S * 0.08, { count: 10, colors: ['#ffffff', '#ffd6e8', LEAF_L], shape: 'glow', blend: 'lighter', speed: 60, size: 3, life: 700, gravity: -30 });
@@ -447,9 +532,18 @@
   // ДРЕВЕНЬ: тяжёлые шаги, ветвь поднимается и прихлопывает жертву.
   async function treantCapture(a) {
     const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
-    s.image = K.bare(a, s);
     let ang = TR_REST, len = TR_LEN;
-    const off = K.attach(a, s, c => { c.save(); c.translate(TR_SH[0], TR_SH[1]); c.rotate(ang); branchArm(c, len); c.restore(); });
+    // кукла: ветвь на плече armF (растёт — потому рисуется отдельно), плечо поворачивается
+    const pp = s.puppet && s.puppet.has('armF') ? s.puppet : null;
+    let off;
+    if (pp) {
+      pp.hide('weapon');
+      off = K.attach(a, s, c => { c.save(); c.translate(TR_SH[0], TR_SH[1]); c.rotate(TR_REST); branchArm(c, len); c.restore(); }, { bone: 'armF' });
+    } else {
+      s.image = K.bare(a, s);
+      off = K.attach(a, s, c => { c.save(); c.translate(TR_SH[0], TR_SH[1]); c.rotate(ang); branchArm(c, len); c.restore(); });
+    }
+    const setA = x => { ang = x; if (pp) pp.set('armF', { r: x - TR_REST }); };
     const st = K.stand(a, 0.55), dir = st.dir;
     await K.faceDir(a, s, dir);
     // тяжёлая поступь
@@ -460,6 +554,7 @@
       const xb = a.lerp(x0, st.x, (i + 1) / steps), yb = a.lerp(y0, st.y, (i + 1) / steps);
       await a.tween(240, (e, t) => { s.x = a.lerp(xa, xb, e); s.y = a.lerp(ya, yb, e); s.z = Math.sin(PI * t) * 7 * u; s.rot = Math.sin(PI * t) * 0.06 * (i % 2 ? 1 : -1); }, 'inOutSine');
       s.z = 0; s.rot = 0;
+      if (pp) pp.hit(PI / 2, 0.8);
       a.sound('thud'); a.shake(3, 150);
       K.dust(a, s.x, s.y + S * 0.33, { count: 5, speed: 50 });
       K.leaves(a, s.x, s.y - S * 0.3, { count: 3, speed: 60, gravity: 90 });
@@ -468,11 +563,13 @@
     a.sound('growl');
     a.tremble(v, 700, 1.2);
     s.pivotY = 0.4;
-    await a.tween(480, e => { ang = a.lerp(TR_REST, 0.35, e); len = a.lerp(TR_LEN, 0.4, e); s.rot = -dir * 0.08 * e; }, 'inOutQuad');
+    K.pose(a, s, { body: { r: 0.1 }, head: { r: 0.25 }, armB: { r: -0.5 } }, 480, 'inOutQuad');
+    await a.tween(480, e => { setA(a.lerp(TR_REST, 0.35, e)); len = a.lerp(TR_LEN, 0.4, e); s.rot = -dir * 0.04 * e; }, 'inOutQuad');
     await a.wait(90);
     // удар
     a.sound('whoosh');
-    await a.tween(150, e => { ang = a.lerp(0.35, -1.92, e); s.rot = dir * 0.1 * e; }, 'inQuad');
+    K.pose(a, s, { body: { r: -0.16 }, head: { r: -0.2 }, armB: { r: 0.3 } }, 150, 'inQuad');
+    await a.tween(150, e => { setA(a.lerp(0.35, -1.92, e)); s.rot = dir * 0.06 * e; }, 'inQuad');
     a.sound('crunch'); a.sound('thud');
     a.impact(v.x, v.y - S * 0.1, { power: 2, dir: PI / 2, shake: 10 });
     a.decal('crack', a.victimAt.x, a.victimAt.y, { r: 0.5 });
@@ -482,14 +579,17 @@
     K.leaves(a, v.x - dir * S * 0.05, v.y - S * 0.1, { count: 22, speed: 220 });
     a.ring(v.x, v.y + S * 0.33, { flat: true, to: 60, color: 'rgba(120,90,50,0.8)', width: 5, ms: 450, layer: 'under' });
     v.pivotY = 0.4;
-    await a.tween(110, e => { v.sy = a.lerp(1, 0.28, e); v.sx = a.lerp(1, 1.35, e); });
+    const vs = Math.sign(v.sx) || 1;
+    await a.tween(110, e => { v.sy = a.lerp(1, 0.28, e); v.sx = vs * a.lerp(1, 1.35, e); });
     await a.wait(260);
     const gone = a.tween(420, e => { v.alpha = 1 - e; v.sy = 0.28 * (1 - e * 0.5); });
     a.burst(v.x, v.y + S * 0.3, { count: 10, colors: [a.sideColor(v.color), '#8a6f4e'], shape: 'square', speed: 90, size: 2.5, life: 700, gravity: 500, floor: v.y + S * 0.36 });
-    await a.tween(420, e => { ang = a.lerp(-1.92, TR_REST, e); len = a.lerp(0.4, TR_LEN, e); s.rot = dir * 0.1 * (1 - e); }, 'inOutQuad');
+    K.pose(a, s, { body: { r: 0 }, head: { r: 0 }, armB: { r: 0 } }, 420, 'inOutQuad');
+    await a.tween(420, e => { setA(a.lerp(-1.92, TR_REST, e)); len = a.lerp(0.4, TR_LEN, e); s.rot = dir * 0.06 * (1 - e); }, 'inOutQuad');
     await gone;
     s.pivotY = 0;
     off(); s.image = null;
+    if (pp) pp.show('weapon');
     const trail = a.layer(() => { if (Math.random() < 0.3) K.dust(a, s.x, s.y + S * 0.33, { count: 1, speed: 25, size: 6 }); });
     await K.finish(a, { hop: 6, waddle: 0.08, speed: 0.75 });
     trail();
@@ -500,7 +600,7 @@
     const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
     await K.face(a, s, v.x);
     let gl = 0, night = 0, moon = 0, beam = 0;
-    const offG = K.attach(a, s, c => glow(c, PR_TOP[0], PR_TOP[1], 0.18 + 0.03 * Math.sin(a.scene.time / 70), MOON, gl));
+    const offG = K.attach(a, s, c => glow(c, PR_TOP[0], PR_TOP[1], 0.18 + 0.03 * Math.sin(a.scene.time / 70), MOON, gl), { bone: 'handF' });
     const mx = Math.min(S * 7.4, Math.max(S * 0.6, v.x + (v.x < S * 4 ? 1 : -1) * S * 0.9)), my = Math.max(S * 0.55, v.y - S * 2.2);
     const offN = a.layer(ctx => {
       if (night <= 0) return;
@@ -522,6 +622,8 @@
       }
     });
     a.sound('magic');
+    // посох и ладонь — к небу, лицо к луне
+    K.pose(a, s, { armF: { r: 1.2 }, handF: { r: -1.1 }, armB: { r: -1.5 }, head: { r: 0.25 }, body: { r: 0.06 } }, 500, 'inOutQuad');
     await a.tween(500, e => { gl = e; night = e; s.z = 5 * u * e; });
     a.sound('bell');
     await a.tween(450, e => { moon = e; }, 'outBack');
@@ -540,6 +642,8 @@
         ctx.closePath(); ctx.fill();
       });
       a.sound('spark');
+      // каждая звезда — взмах посоха
+      K.pose(a, s, { armF: { r: 1.5 - (i % 2) * 0.5 }, handF: { r: -1.2 + (i % 2) * 0.3 } }, 120, 'outQuad');
       a.tween(260, e => {
         px = a.lerp(sx0, tx, e); py = a.lerp(sy0, ty, e);
         a.emit({ x: px, y: py, size: 2 * u, grow: -0.6, color: a.pick(['#ffffff', MOON, '#e8f0ff']), shape: 'glow', blend: 'lighter', life: 380 });
@@ -557,6 +661,7 @@
     a.impact(v.x, v.y - S * 0.1, { power: 1.1, dir: PI / 2, color: MOON });
     a.decal('stars', a.victimAt.x, a.victimAt.y, { color: MOON });
     const dis = a.dissolve(v, { colors: ['#ffffff', '#dfe9ff', MOON, '#9fb8ff'], shape: 'star', blend: 'lighter', sweep: 'up', sweepMs: 520, speed: 55, spread: 1.2, gravity: -40, life: 1100, step: 4 });
+    K.pose(a, s, { armF: { r: 0 }, handF: { r: 0 }, armB: { r: 0 }, head: { r: 0 }, body: { r: 0 } }, 600, 'inOutQuad');
     await a.wait(300);
     a.tween(600, e => { night = 1 - e; moon = 1 - e; beam = 1 - e; gl = 1 - e; s.z = 5 * u * (1 - e); }).then(() => { offN(); offG(); });
     await K.finish(a, { hop: 2 });
@@ -566,17 +671,27 @@
   // ЛЕСНОЙ КОРОЛЬ: бросает глефу — та рассекает жертву и по дуге возвращается в руку.
   async function kingCapture(a) {
     const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
-    s.image = K.bare(a, s);
     let held = true, hx = KG[0], hy = KG[1], spinL = 0.3;
-    const off = K.attach(a, s, c => {
-      P.hand(c, SKIN, KG[0], KG[1], 0.03);
-      if (held) { c.save(); c.translate(hx, hy); c.rotate(spinL); W.glaive(c, 0.135, GLAIVE); c.restore(); }
-    });
+    // кукла: глефа — слой 'weapon' на кисти; рука замахивается, бросает и ловит
+    const pp = s.puppet && s.puppet.has('handF') ? s.puppet : null;
+    let off = () => {};
+    if (!pp) {
+      s.image = K.bare(a, s);
+      off = K.attach(a, s, c => {
+        P.hand(c, SKIN, KG[0], KG[1], 0.03);
+        if (held) { c.save(); c.translate(hx, hy); c.rotate(spinL); W.glaive(c, 0.135, GLAIVE); c.restore(); }
+      });
+    }
+    const handPt = () => pp ? K.world(a, s, KG[0], KG[1], 'handF') : K.world(a, s, -0.25, -0.05);
     await K.face(a, s, v.x);
     a.sound('whoosh');
+    K.pose(a, s, { armF: { r: -1.3 }, handF: { r: -1.6 }, body: { r: 0.12 }, head: { r: -0.05 }, armB: { r: 0.6 } }, 380, 'outQuad');
     await a.tween(380, (e, t) => { hx = a.lerp(KG[0], 0.05, e); hy = a.lerp(KG[1], -0.12, e); spinL = 0.3 - e * 2; }, 'outQuad');
     await a.wait(80);
-    const p0 = K.world(a, s, -0.25, -0.05);
+    // бросок: рука выстреливает вперёд
+    await K.pose(a, s, { armF: { r: 1.7 }, handF: { r: 0.2 }, body: { r: -0.14 }, head: { r: 0.02 }, armB: { r: -0.5 } }, 90, 'inQuad');
+    const p0 = handPt();
+    if (pp) pp.hide('weapon');
     held = false;
     a.sound('slash');
     const pv = { x: v.x, y: v.y - S * 0.1 };
@@ -614,8 +729,9 @@
     // обратно по дуге — в руку
     const ctl = { x: (pe.x + p0.x) / 2 + nx * S * 1.1, y: (pe.y + p0.y) / 2 + ny * S * 1.1 };
     a.sound('whoosh');
+    K.pose(a, s, { armF: { r: 1.2 }, handF: { r: -0.4 }, body: { r: 0 }, armB: { r: 0 } }, 300, 'inOutQuad');
     await a.tween(Math.max(320, L / S * 170), e => {
-      const q = K.world(a, s, -0.25, -0.05);
+      const q = handPt();
       const t = e, it = 1 - t;
       gx = it * it * pe.x + 2 * it * t * ctl.x + t * t * q.x;
       gy = it * it * pe.y + 2 * it * t * ctl.y + t * t * q.y;
@@ -624,8 +740,11 @@
     }, 'inOutSine');
     offGl();
     held = true; hx = KG[0]; hy = KG[1];
+    if (pp) { pp.show('weapon'); pp.hit(0, 0.7); }
     a.sound('clang');
-    a.burst(K.world(a, s, KG[0], KG[1]).x, K.world(a, s, KG[0], KG[1]).y, { count: 8, colors: ['#ffffff', GOLD], shape: 'star', blend: 'lighter', speed: 90, size: 2.5, life: 400 });
+    const cp = handPt();
+    a.burst(cp.x, cp.y, { count: 8, colors: ['#ffffff', GOLD], shape: 'star', blend: 'lighter', speed: 90, size: 2.5, life: 400 });
+    K.pose(a, s, { armF: { r: 0 }, handF: { r: 0 }, head: { r: 0 } }, 320, 'outBack');
     await a.tween(200, (e, t) => { s.ox = -K.dirSign(a, s, v.x) * 4 * u * Math.sin(PI * t); spinL = 0.3 - 2 * (1 - e); });
     off(); s.image = null;
     await K.finish(a, { hop: 3 });
@@ -637,12 +756,30 @@
     name: 'Эльфы',
     trim: '#3fae6a',
     units: {
-      p: { name: 'Лучница', scale: 0.9, draw: archer },
-      n: { name: 'Всадник на олене', draw: stagRider },
-      b: { name: 'Друид', draw: druid },
-      r: { name: 'Древень', draw: treant },
-      q: { name: 'Жрица луны', draw: priestess },
-      k: { name: 'Лесной король', draw: forestKing }
+      p: {
+        name: 'Лучница', scale: 0.9, draw: archer,
+        rig: { bones: { legF: [-0.043, 0.17], legB: [0.043, 0.17], body: [0, 0.15], head: [0, -0.085], armF: [-0.11, -0.045], handF: [ARCH_H[0], ARCH_H[1]], armB: [0.11, -0.045], handB: [0.155, 0.08] } }
+      },
+      n: {
+        name: 'Всадник на олене', draw: stagRider,
+        rig: { bones: { mount: [0.13, 0.18], m1: [-0.093, 0.2], m2: [-0.028, 0.2], m3: [0.207, 0.2], m4: [0.267, 0.2], mhead: [0.07, 0.17], body: [0.14, 0.08], head: [0.145, -0.21], armF: [0.21, -0.15], handF: [0.27, 0.05] } }
+      },
+      b: {
+        name: 'Друид', draw: druid,
+        rig: { bones: { body: [0, 0.34], head: [0, -0.085], armF: [-0.11, -0.04], handF: [-0.2, 0.045], armB: [0.11, -0.04] } }
+      },
+      r: {
+        name: 'Древень', draw: treant,
+        rig: { gait: 'heavy', stride: 0.5, jiggle: { head: 0.7 }, bones: { body: [0, 0.25], armF: [TR_SH[0], TR_SH[1]], armB: [0.12, -0.06], head: [0, -0.16] } }
+      },
+      q: {
+        name: 'Жрица луны', draw: priestess,
+        rig: { bones: { body: [0, 0.34], head: [0, -0.085], armF: [-0.11, -0.04], handF: [-0.2, 0.045], armB: [0.11, -0.04], handB: [0.185, -0.1] } }
+      },
+      k: {
+        name: 'Лесной король', draw: forestKing,
+        rig: { grip: 0.3, bones: { legF: [-0.052, 0.17], legB: [0.052, 0.17], body: [0, 0.15], head: [0, -0.085], armF: [-0.15, -0.05], handF: [KG[0], KG[1]], armB: [0.15, -0.05] } }
+      }
     },
     captures: { p: archerCapture, n: stagCapture, b: druidCapture, r: treantCapture, q: priestessCapture, k: kingCapture }
   });
