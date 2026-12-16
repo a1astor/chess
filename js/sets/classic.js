@@ -283,7 +283,8 @@
     a.sound('hit');
     v.tintAmount = 0.8; v.tint = '#ffffff';
     a.sparks(v.x - d.x * a.size * 0.18, v.y - a.size * 0.08, { count: 18, angle: d.angle, spread: 1.6 });
-    a.shake(3, 180);
+    a.impact(v.x - d.x * a.size * 0.18, v.y - a.size * 0.08, { power: 0.8 });
+    a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 2, r: 0.34, angle: d.x >= 0 ? 0.3 : -0.3 });
     // жертва отлетает и падает
     v.pivotY = 0.4;
     const vx0 = v.x, vy0 = v.y;
@@ -325,7 +326,8 @@
     s.rot = 0; s.z = 0;
     // удар
     a.sound('thud'); a.sound('hit');
-    a.shake(7, 320);
+    a.impact(v.x, v.y + a.size * 0.2, { power: 1.7, dir: Math.PI / 2, shake: 7 });
+    a.decal('crack', a.victimAt.x, a.victimAt.y);
     a.flash('#fff', 120, 0.25);
     v.pivotY = 0.4;
     a.ring(v.x, v.y + a.size * 0.38, { flat: true, to: 55, color: 'rgba(255,240,210,0.9)', width: 5, ms: 450, layer: 'under' });
@@ -385,6 +387,8 @@
       if (Math.random() < 0.5) a.emit({ x: ex, y: ey, vx: a.rand(-80, 80) * u, vy: a.rand(-120, -20) * u, size: 1.5 * u, color: `rgba(${light},1)`, shape: 'spark', blend: 'lighter', life: 300, gravity: 300 * u });
     });
     a.flash(`rgb(${light})`, 200, 0.3);
+    a.impact(v.x, v.y - a.size * 0.1, { power: 1.1, color: `rgb(${light})` });
+    a.decal('stars', a.victimAt.x, a.victimAt.y, { color: `rgb(${light})` });
     a.sound('shatter');
     const dis = a.dissolve(v, { colors: [`rgb(${light})`, '#ffffff', `rgba(${light},0.8)`], shape: 'glow', blend: 'lighter', speed: 90, gravity: -60, life: 1000, sweep: 'up', sweepMs: 350, step: 3.6 });
     await a.wait(250);
@@ -437,7 +441,8 @@
     offBall();
     // взрыв
     a.sound('boom'); a.sound('shatter');
-    a.shake(11, 450);
+    a.impact(v.x, v.y, { power: 2, shake: 11 });
+    a.decal('scorch', a.victimAt.x, a.victimAt.y, { r: 0.5 });
     a.flash('#ffd08a', 180, 0.45);
     a.ring(v.x, v.y, { to: 70, color: 'rgba(255,220,150,0.9)', width: 6, ms: 380 });
     a.burst(v.x, v.y, { count: 34, colors: ['#fff6d0', '#ffc04d', '#ff7b1c', '#d63c12'], shape: 'glow', blend: 'lighter', speed: 220, size: 9, grow: -0.5, life: 520 });
@@ -527,6 +532,8 @@
     suck();
     a.sound('spark');
     a.flash(`rgb(${col[0]})`, 160, 0.25);
+    a.impact(cx, cy - a.size * 0.35, { power: 1.2, dir: null, target: null, color: `rgb(${col[1]})` });
+    a.decal('rune', a.victimAt.x, a.victimAt.y, { color: `rgb(${col[0]})` });
     a.burst(cx, cy - a.size * 0.35, { count: 26, colors: [`rgba(${col[0]},1)`, `rgba(${col[1]},1)`, '#fff'], shape: 'star', blend: 'lighter', speed: 220, size: 4, life: 700, spin: 8 });
     v.visible = false;
     await a.all(
@@ -581,8 +588,9 @@
       trail.push(ang); if (trail.length > 7) trail.shift();
     }, 'inQuad');
     a.flash('#ffffff', 120, 0.35);
-    a.shake(5, 220);
     const cut = side > 0 ? 0.62 : Math.PI - 0.62;
+    a.impact(v.x, v.y, { power: 1.5, slow: 280, dir: cut });
+    a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 1, r: 0.5, angle: cut });
     a.effect(260, (ctx, t) => {
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 1 - t;
@@ -619,7 +627,8 @@
     });
     await a.tween(260, e => { p = e; s.rot = -d.x * 0.25 * (1 - e) + d.x * 0.15 * e; }, 'linear');
     a.sound('hit');
-    a.shake(5, 250);
+    a.impact(v.x, v.y - a.size * 0.1, { power: 1.3 });
+    a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 2, r: 0.36 });
     a.sparks(v.x, v.y - a.size * 0.1, { count: 24 });
     v.pivotY = 0.4;
     await a.all(

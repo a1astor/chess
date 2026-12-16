@@ -49,7 +49,8 @@
         type: 'p', color: 'w', x: 0, y: 0, z: 0, scale: 1, sx: 1, sy: 1, rot: 0, alpha: 1,
         pivotY: 0, tint: null, tintAmount: 0, glow: null, glowSize: 0, visible: true,
         image: null, shadow: true, layer: 1, clip: null, draw: null, ox: 0, oy: 0,
-        trail: true // шлейф при быстром движении
+        trail: true, // шлейф при быстром движении
+        flash: 0     // белая вспышка силуэта при ударе (гаснет сама)
       }, o);
       this._hist = null;
     }
@@ -93,6 +94,8 @@
       this.flashes = [];
       this.hidden = new Set();
       this.shake = { amp: 0, start: 0, dur: 1 };
+      this.warps = [];   // очередь замедлений времени: стоп-кадр удара, слоу-мо
+      this.focus = null; // куда смотрит камера во время взятия
       this.finished = false; // основная анимация завершена, догорают частицы
     }
 
@@ -137,7 +140,13 @@
     }
 
     update(rawDt) {
-      const dt = Math.min(rawDt, 50) * this.speed;
+      const raw = Math.min(rawDt, 50) * this.speed;
+      // стоп-кадр и замедление: время сцены идёт медленнее, пока не кончится текущий отрезок очереди
+      let scale = 1;
+      const w = this.warps[0];
+      if (w) { scale = w.scale; w.left -= raw; if (w.left <= 0) this.warps.shift(); }
+      const dt = raw * scale;
+      for (const sp of this.sprites) if (sp.flash > 0) sp.flash = Math.max(0, sp.flash - raw / 120);
       this.time += dt;
       const now = this.time;
 
@@ -202,6 +211,10 @@
       const sh = this.shake, t = (this.time - sh.start) / sh.dur;
       if (t >= 1 || sh.amp <= 0) return null;
       const a = sh.amp * (1 - t);
+      if (sh.dir) { // тряска вдоль направления удара
+        const m = rand(-1, 1) * a, q = rand(-0.3, 0.3) * a;
+        return { x: sh.dir.x * m - sh.dir.y * q, y: sh.dir.y * m + sh.dir.x * q };
+      }
       return { x: rand(-a, a), y: rand(-a, a) };
     }
 
@@ -249,6 +262,7 @@
       else {
         let img = this.spriteImage(s);
         if (s.tint && s.tintAmount > 0) img = tinted(s, img);
+        if (s.flash > 0.01) img = tinted(s, img, '#ffffff', s.flash, '_fc');
         ctx.drawImage(img, -S / 2, -S / 2, S, S);
       }
       ctx.restore();
@@ -382,10 +396,11 @@
     }
   }
 
-  function tinted(s, img) {
-    let c = s._tc;
+  function tinted(s, img, color, amount, key) {
+    key = key || '_tc';
+    let c = s[key];
     if (!c || c.width !== img.width || c.height !== img.height) {
-      c = s._tc = document.createElement('canvas');
+      c = s[key] = document.createElement('canvas');
       c.width = img.width; c.height = img.height;
     }
     const g = c.getContext('2d');
@@ -394,8 +409,8 @@
     g.clearRect(0, 0, c.width, c.height);
     g.drawImage(img, 0, 0);
     g.globalCompositeOperation = 'source-atop';
-    g.globalAlpha = clamp(s.tintAmount, 0, 1);
-    g.fillStyle = s.tint;
+    g.globalAlpha = clamp(amount === undefined ? s.tintAmount : amount, 0, 1);
+    g.fillStyle = color || s.tint;
     g.fillRect(0, 0, c.width, c.height);
     return c;
   }
@@ -431,6 +446,210 @@
   /* ======================================================================
    *  API для анимаций взятия/хода. Создаётся для каждой анимации.
    * ====================================================================== */
+  /* ------------------- Следы на клетках после взятия ------------------- */
+  /** Повторяемый генератор случайных чисел: след рисуется каждый кадр одинаково. */
+  function seeded(seed) {
+    let t = seed >>> 0;
+    return () => {
+      t = (t + 0x6D2B79F5) >>> 0;
+      let r = Math.imul(t ^ (t >>> 15), 1 | t);
+      r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+      return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const PI2 = Math.PI * 2, FLAT = 0.6; // следы лежат на полу — сплюснуты по вертикали
+  function rgbaHex(h, al) {
+    h = String(h);
+    if (h.indexOf(',') >= 0) { const n = h.match(/[\d.]+/g); return `rgba(${n[0]},${n[1]},${n[2]},${al})`; } // 'rgb(r,g,b)' или 'r,g,b'
+    h = h.replace('#', '');
+    if (h.length === 3) h = h.replace(/./g, ch => ch + ch);
+    const n = parseInt(h, 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${al})`;
+  }
+  /** Неровное пятно: замкнутый контур с «дрожащим» радиусом. */
+  function blobPath(c, R, rx, ry, k) {
+    const n = 14, pts = [];
+    for (let i = 0; i < n; i++) { const an = i / n * PI2, q = 1 - k + R() * k * 2; pts.push([Math.cos(an) * rx * q, Math.sin(an) * ry * q]); }
+    c.beginPath();
+    for (let i = 0; i < n; i++) {
+      const p = pts[i], q = pts[(i + 1) % n];
+      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      if (i === 0) c.moveTo(mx, my); else c.quadraticCurveTo(p[0], p[1], mx, my);
+    }
+    const p0 = pts[0], p1 = pts[1];
+    c.quadraticCurveTo(p0[0], p0[1], (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
+    c.closePath();
+  }
+  const Decals = {
+    /** Подпалина: взрыв, огонь, молния, выстрел. */
+    scorch(c, S, R, o) {
+      const r = (o.r || 0.44) * S;
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, 'rgba(18,12,8,0.62)'); g.addColorStop(0.55, 'rgba(28,18,10,0.36)'); g.addColorStop(1, 'rgba(28,18,10,0)');
+      c.fillStyle = g;
+      c.beginPath(); c.ellipse(0, 0, r, r * FLAT, 0, 0, PI2); c.fill();
+      c.strokeStyle = 'rgba(14,9,6,0.38)'; c.lineCap = 'round';
+      for (let i = 0; i < 11; i++) {
+        const an = R() * PI2, l0 = r * 0.25, l1 = r * (0.7 + R() * 0.5);
+        c.lineWidth = S * (0.01 + R() * 0.022);
+        c.beginPath(); c.moveTo(Math.cos(an) * l0, Math.sin(an) * l0 * FLAT); c.lineTo(Math.cos(an) * l1, Math.sin(an) * l1 * FLAT); c.stroke();
+      }
+      if (o.ember !== false) {
+        c.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 7; i++) {
+          const an = R() * PI2, d = R() * r * 0.6;
+          c.fillStyle = `rgba(255,${120 + (R() * 80) | 0},40,${0.35 + R() * 0.4})`;
+          c.beginPath(); c.arc(Math.cos(an) * d, Math.sin(an) * d * FLAT, S * (0.008 + R() * 0.012), 0, PI2); c.fill();
+        }
+      }
+    },
+    /** Трещины в полу: тяжёлый удар, приземление. */
+    crack(c, S, R, o) {
+      const r = (o.r || 0.46) * S;
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      blobPath(c, R, r * 0.34, r * 0.34 * FLAT, 0.25); c.fill();
+      const lines = [];
+      const n = 6 + ((R() * 3) | 0);
+      for (let i = 0; i < n; i++) {
+        let an = (i + R() * 0.6) / n * PI2, d = r * 0.12;
+        const pts = [[Math.cos(an) * d, Math.sin(an) * d * FLAT]];
+        const len = r * (0.65 + R() * 0.45);
+        while (d < len) { d += r * (0.12 + R() * 0.1); an += (R() - 0.5) * 0.7; pts.push([Math.cos(an) * d, Math.sin(an) * d * FLAT]); }
+        lines.push(pts);
+        if (R() < 0.5) { const k = 1 + ((R() * (pts.length - 2)) | 0), b = pts[k], ba = an + (R() < 0.5 ? 0.8 : -0.8); lines.push([b, [b[0] + Math.cos(ba) * r * 0.22, b[1] + Math.sin(ba) * r * 0.22 * FLAT]]); }
+      }
+      c.lineCap = 'round'; c.lineJoin = 'round';
+      for (const [col, w, dy] of [['rgba(255,255,255,0.16)', 0.022, S * 0.008], ['rgba(16,11,8,0.62)', 0.016, 0]]) {
+        c.strokeStyle = col; c.lineWidth = S * w;
+        c.beginPath();
+        for (const pts of lines) pts.forEach((q, i) => i ? c.lineTo(q[0], q[1] + dy) : c.moveTo(q[0], q[1] + dy));
+        c.stroke();
+      }
+      c.fillStyle = o.color || 'rgba(90,78,64,0.75)';
+      for (let i = 0; i < 6; i++) { const an = R() * PI2, d = r * (0.3 + R() * 0.6); c.beginPath(); c.arc(Math.cos(an) * d, Math.sin(an) * d * FLAT, S * (0.012 + R() * 0.014), 0, PI2); c.fill(); }
+    },
+    /** Иней и ледяные кристаллы. */
+    ice(c, S, R, o) {
+      const r = (o.r || 0.48) * S;
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, 'rgba(225,248,255,0.62)'); g.addColorStop(0.7, 'rgba(170,225,250,0.35)'); g.addColorStop(1, 'rgba(170,225,250,0)');
+      c.fillStyle = g; blobPath(c, R, r, r * FLAT, 0.18); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,0.55)'; c.lineWidth = S * 0.008;
+      for (let i = 0; i < 8; i++) {
+        const an = R() * PI2, d = r * (0.2 + R() * 0.6), x = Math.cos(an) * d, y = Math.sin(an) * d * FLAT, l = S * (0.02 + R() * 0.03);
+        c.beginPath(); c.moveTo(x - l, y); c.lineTo(x + l, y); c.moveTo(x, y - l * 0.7); c.lineTo(x, y + l * 0.7); c.stroke();
+      }
+      for (let i = 0; i < 5; i++) {
+        const an = R() * PI2, d = r * (0.55 + R() * 0.35), x = Math.cos(an) * d, y = Math.sin(an) * d * FLAT;
+        const h = S * (0.06 + R() * 0.08), w = S * (0.014 + R() * 0.012), lean = (R() - 0.5) * 0.6;
+        c.beginPath(); c.moveTo(x - w, y); c.lineTo(x + lean * h, y - h); c.lineTo(x + w, y); c.closePath();
+        c.fillStyle = 'rgba(200,240,255,0.85)'; c.fill();
+        c.strokeStyle = 'rgba(40,90,130,0.55)'; c.lineWidth = S * 0.006; c.stroke();
+      }
+    },
+    /** Лужа (o.color). */
+    puddle(c, S, R, o) {
+      const r = (o.r || 0.42) * S, col = o.color || '#5a8f2a';
+      c.fillStyle = rgbaHex(col, 0.78); blobPath(c, R, r, r * FLAT, 0.22); c.fill();
+      c.strokeStyle = 'rgba(0,0,0,0.25)'; c.lineWidth = S * 0.012; c.stroke();
+      c.fillStyle = 'rgba(255,255,255,0.28)';
+      c.beginPath(); c.ellipse(-r * 0.3, -r * 0.18, r * 0.22, r * 0.06, -0.15, 0, PI2); c.fill();
+      for (let i = 0; i < 4; i++) { const an = R() * PI2, d = r * (1.05 + R() * 0.3); c.fillStyle = rgbaHex(col, 0.7); c.beginPath(); c.arc(Math.cos(an) * d, Math.sin(an) * d * FLAT, S * (0.015 + R() * 0.02), 0, PI2); c.fill(); }
+    },
+    /** Горка праха или пепла. */
+    ash(c, S, R, o) {
+      const r = (o.r || 0.38) * S, col = o.color || '#6b6670';
+      const g = c.createRadialGradient(0, -r * 0.1, 0, 0, 0, r);
+      g.addColorStop(0, rgbaHex(col, 0.85)); g.addColorStop(0.6, rgbaHex(col, 0.55)); g.addColorStop(1, rgbaHex(col, 0));
+      c.fillStyle = g; blobPath(c, R, r, r * FLAT * 0.8, 0.2); c.fill();
+      c.fillStyle = 'rgba(30,26,32,0.35)';
+      c.beginPath(); c.ellipse(0, r * 0.08, r * 0.5, r * 0.12, 0, 0, PI2); c.fill();
+      for (let i = 0; i < 26; i++) {
+        const an = R() * PI2, d = r * Math.sqrt(R()) * 1.25;
+        c.fillStyle = R() < 0.5 ? rgbaHex(col, 0.8) : 'rgba(40,36,42,0.6)';
+        c.fillRect(Math.cos(an) * d, Math.sin(an) * d * FLAT, S * 0.014, S * 0.014);
+      }
+    },
+    /** Магический круг (o.color). */
+    rune(c, S, R, o) {
+      const r = (o.r || 0.44) * S, col = o.color || '#9fd3ff';
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = rgbaHex(col, 0.55); c.lineWidth = S * 0.016;
+      c.beginPath(); c.ellipse(0, 0, r, r * FLAT, 0, 0, PI2); c.stroke();
+      c.lineWidth = S * 0.009;
+      c.beginPath(); c.ellipse(0, 0, r * 0.74, r * 0.74 * FLAT, 0, 0, PI2); c.stroke();
+      const n = 8, rot = R() * PI2;
+      c.beginPath();
+      for (let i = 0; i <= n; i++) { const an = rot + i * 3 / n * PI2; const x = Math.cos(an) * r * 0.74, y = Math.sin(an) * r * 0.74 * FLAT; i ? c.lineTo(x, y) : c.moveTo(x, y); }
+      c.stroke();
+      c.fillStyle = rgbaHex(col, 0.6);
+      for (let i = 0; i < 12; i++) { const an = rot + i / 12 * PI2; c.fillRect(Math.cos(an) * r * 0.87 - S * 0.01, Math.sin(an) * r * 0.87 * FLAT - S * 0.01, S * 0.02, S * 0.02); }
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, rgbaHex(col, 0.22)); g.addColorStop(1, rgbaHex(col, 0));
+      c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, r, r * FLAT, 0, 0, PI2); c.fill();
+    },
+    /** Следы клинка: глубокие царапины на полу. */
+    slash(c, S, R, o) {
+      const r = (o.r || 0.45) * S, an = o.angle === undefined ? -0.45 : o.angle, n = o.n || 3;
+      c.save(); c.scale(1, FLAT); c.rotate(an);
+      c.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const off = (i - (n - 1) / 2) * r * 0.26, l = r * (0.8 + R() * 0.3);
+        for (const [col, w, d] of [['rgba(255,255,255,0.18)', 0.026, S * 0.012], ['rgba(16,11,8,0.6)', 0.02, 0]]) {
+          c.strokeStyle = col; c.lineWidth = S * w;
+          c.beginPath(); c.moveTo(-l, off + d); c.quadraticCurveTo(0, off + d + r * 0.08, l, off + d); c.stroke();
+        }
+      }
+      c.restore();
+    },
+    /** Стрелы, воткнувшиеся в пол (o.color — оперение). */
+    arrows(c, S, R, o) {
+      const r = (o.r || 0.42) * S, n = o.n || 4;
+      const list = [];
+      for (let i = 0; i < n; i++) { const an = R() * PI2, d = r * (0.35 + R() * 0.65); list.push({ x: Math.cos(an) * d, y: Math.sin(an) * d * FLAT, lean: (R() - 0.5) * 0.9 + (o.lean || 0) }); }
+      list.sort((p, q) => p.y - q.y);
+      for (const q of list) {
+        const l = S * 0.2, tx = q.x + Math.sin(q.lean) * l, ty = q.y - Math.cos(q.lean) * l;
+        c.fillStyle = 'rgba(0,0,0,0.25)'; c.beginPath(); c.ellipse(q.x, q.y, S * 0.03, S * 0.012, 0, 0, PI2); c.fill();
+        c.strokeStyle = '#1e140c'; c.lineWidth = S * 0.022; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(tx, ty); c.stroke();
+        c.strokeStyle = o.shaft || '#9a7246'; c.lineWidth = S * 0.012;
+        c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(tx, ty); c.stroke();
+        c.save(); c.translate(tx, ty); c.rotate(q.lean);
+        c.fillStyle = o.color || '#e9e2d0'; c.strokeStyle = '#1e140c'; c.lineWidth = S * 0.006;
+        c.beginPath(); c.moveTo(0, S * 0.01); c.lineTo(-S * 0.025, -S * 0.02); c.lineTo(0, -S * 0.045); c.lineTo(S * 0.025, -S * 0.02); c.closePath(); c.fill(); c.stroke();
+        c.restore();
+      }
+    },
+    /** Рассыпанные листья или лепестки (o.colors). */
+    leaves(c, S, R, o) {
+      const r = (o.r || 0.48) * S, cols = o.colors || ['#5f9e3a', '#7cbf4a', '#3f7a2c', '#a7c94a'];
+      for (let i = 0; i < (o.n || 14); i++) {
+        const an = R() * PI2, d = r * Math.sqrt(R()), x = Math.cos(an) * d, y = Math.sin(an) * d * FLAT, rot = R() * PI2, k = S * (0.028 + R() * 0.02);
+        c.save(); c.translate(x, y); c.rotate(rot); c.scale(1, 0.7);
+        c.fillStyle = cols[(R() * cols.length) | 0]; c.strokeStyle = 'rgba(20,30,10,0.5)'; c.lineWidth = S * 0.005;
+        c.beginPath(); c.moveTo(-k, 0); c.quadraticCurveTo(0, -k * 0.7, k, 0); c.quadraticCurveTo(0, k * 0.7, -k, 0); c.fill(); c.stroke();
+        c.restore();
+      }
+    },
+    /** Мерцающая звёздная пыль (o.color). */
+    stars(c, S, R, o) {
+      const r = (o.r || 0.45) * S, col = o.color || '#fff3b0';
+      c.globalCompositeOperation = 'lighter';
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, rgbaHex(col, 0.25)); g.addColorStop(1, rgbaHex(col, 0));
+      c.fillStyle = g; c.beginPath(); c.ellipse(0, 0, r, r * FLAT, 0, 0, PI2); c.fill();
+      const tw = (o._t || 0) / 180;
+      for (let i = 0; i < 14; i++) {
+        const an = R() * PI2, d = r * Math.sqrt(R()), x = Math.cos(an) * d, y = Math.sin(an) * d * FLAT;
+        const k = S * (0.012 + R() * 0.02) * (0.6 + 0.4 * Math.sin(tw + i * 1.7));
+        c.fillStyle = rgbaHex(col, 0.9);
+        c.beginPath(); c.moveTo(x, y - k * 2); c.lineTo(x + k * 0.4, y); c.lineTo(x, y + k * 2); c.lineTo(x - k * 0.4, y); c.closePath();
+        c.moveTo(x - k * 2, y); c.lineTo(x, y + k * 0.4); c.lineTo(x + k * 2, y); c.lineTo(x, y - k * 0.4); c.closePath(); c.fill();
+      }
+    }
+  };
+
   function makeApi(scene, info) {
     const view = scene.view;
     const S = view.sq;
@@ -497,7 +716,100 @@
           .then(() => { s.ox = 0; });
       },
 
-      shake(amp, ms) { scene.shake = { amp: amp * u, start: scene.time, dur: ms || 300 }; },
+      /** Тряска; dir — {x, y} или угол: трясти вдоль направления удара. */
+      shake(amp, ms, dir) {
+        if (typeof dir === 'number') dir = { x: Math.cos(dir), y: Math.sin(dir) };
+        if (dir) { const d = Math.hypot(dir.x, dir.y) || 1; dir = { x: dir.x / d, y: dir.y / d }; }
+        scene.shake = { amp: amp * u, start: scene.time, dur: ms || 300, dir: dir || null };
+      },
+
+      /* ------------------------ Режиссура боя ------------------------ */
+      get cinema() { return !!view.cinema; },
+      /** Стоп-кадр: время сцены почти останавливается на ms. */
+      hitStop(ms, scale) { if (view.cinema) scene.warps.push({ left: ms || 80, scale: scale === undefined ? 0.02 : scale }); },
+      /** Замедление на ms (scale — во сколько раз медленнее, 0.35 по умолчанию). */
+      slowMo(ms, scale) { if (view.cinema) scene.warps.push({ left: ms || 300, scale: scale || 0.35 }); },
+      /**
+       * Удар: стоп-кадр, белая вспышка жертвы, толчок камеры, тряска вдоль удара и линии удара.
+       * o.power — сила (0.5 — лёгкий, 1 — обычный, 2 — сокрушительный); o.dir — направление
+       * ({x, y} или угол, по умолчанию от атакующего к точке); o.target — кто вспыхивает
+       * (по умолчанию жертва, null — никто); o.slow — мс замедления после стоп-кадра.
+       */
+      impact(x, y, o) {
+        o = o || {};
+        const p = o.power === undefined ? 1 : o.power;
+        const tgt = o.target === undefined ? a.victim : o.target;
+        let dir = o.dir;
+        if (dir === undefined && a.attacker) {
+          const d = a.dirTo({ x: a.attacker.x, y: a.attacker.y - a.attacker.z }, { x, y });
+          dir = d.d > S * 0.1 ? d : null;
+        }
+        if (tgt && o.flash !== false) tgt.flash = Math.min(1, 0.75 + 0.2 * p);
+        a.shake(o.shake === undefined ? 2.5 + 3.5 * p : o.shake, 160 + 100 * p, dir || undefined);
+        if (!view.cinema) return;
+        scene.warps.length = 0;
+        scene.warps.push({ left: o.freeze === undefined ? 30 + 45 * p : o.freeze, scale: 0.02 });
+        if (o.slow || p >= 1.6) scene.warps.push({ left: o.slow || 220 + 60 * p, scale: 0.35 });
+        view.camPunch = Math.max(view.camPunch || 0, 0.03 * p);
+        if (p >= 0.8 && o.lines !== false) {
+          const rays = [];
+          const n = Math.round(7 + 3 * p);
+          for (let i = 0; i < n; i++) rays.push({ an: (i + rand(-0.35, 0.35)) / n * Math.PI * 2, l: rand(0.75, 1.25), w: rand(0.6, 1.2) });
+          const r0 = S * 0.16, r1 = S * (0.42 + 0.12 * p);
+          scene.effect(170, (ctx, t) => {
+            ctx.globalAlpha = 0.9 * (1 - t);
+            ctx.fillStyle = o.color || '#ffffff';
+            for (const r of rays) {
+              const a0 = r0 * (1 + t * 0.8), a1 = r1 * r.l * (1 + t * 0.35), hw = S * 0.022 * r.w * (1 - t * 0.6);
+              const cs = Math.cos(r.an), sn = Math.sin(r.an);
+              ctx.beginPath();
+              ctx.moveTo(x + cs * a0 - sn * hw, y + sn * a0 + cs * hw);
+              ctx.lineTo(x + cs * a1, y + sn * a1);
+              ctx.lineTo(x + cs * a0 + sn * hw, y + sn * a0 - cs * hw);
+              ctx.fill();
+            }
+          }, 'over');
+        }
+      },
+      /**
+       * Камера: показать область вокруг точек pts (по умолчанию в начале взятия — откуда, жертва, куда).
+       * o.margin — поля в клетках {l, r, t, b}; o.zoom — наибольшее увеличение (1.6).
+       */
+      focus(pts, o) {
+        if (!view.cinema) return;
+        o = o || {};
+        const m = Object.assign({ l: 0.9, r: 0.9, t: 1.5, b: 0.75 }, o.margin);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const q of pts) {
+          if (!q) continue;
+          x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+        }
+        if (x0 === Infinity) return;
+        x0 -= m.l * S; x1 += m.r * S; y0 -= m.t * S; y1 += m.b * S;
+        const bw = x1 - x0, bh = y1 - y0, size = view.size;
+        let z = Math.min(o.zoom || 1.6, size / bw, size / bh);
+        if (z < 1.12) z = 1;
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        scene.focus = { x: cx, y: cy, z, dc: { x: cx, y: cy + S * 0.25, r: Math.max(S * 0.95, 0.27 * Math.hypot(bw, bh)) } };
+      },
+      /** Вернуть камеру на всю доску. */
+      unfocus() { scene.focus = null; },
+      /**
+       * След на клетке, который виден ещё несколько секунд после взятия:
+       * 'scorch' (подпалина), 'crack' (трещины), 'ice', 'puddle', 'ash', 'rune', 'slash',
+       * 'arrows', 'leaves', 'stars' — или своя функция (ctx, S, rnd, o) с центром в (0, 0).
+       * x, y — центр клетки; o.r — размер в клетках, o.color, o.life (мс).
+       */
+      decal(kind, x, y, o) {
+        o = o || {};
+        const fn = typeof kind === 'function' ? kind : Decals[kind];
+        if (!fn || !view.addDecal) return;
+        view.addDecal({
+          x, y: y + S * (o.dy === undefined ? 0.2 : o.dy),
+          draw: (ctx, size, rnd, el) => { o._t = el; fn(ctx, size, rnd, o); },
+          life: o.life || 7000, fade: o.fade || 2200, seed: (Math.random() * 1e9) | 0
+        });
+      },
       flash(color, ms, alpha) { scene.flashes.push({ color: color || '#fff', start: scene.time, dur: ms || 200, alpha: alpha === undefined ? 0.5 : alpha }); },
 
       effect: (ms, draw, layer) => scene.effect(ms, draw, layer),
@@ -778,6 +1090,7 @@
     if (opts.fast) scene.speed = 3;
     if (opts.speed) scene.speed *= opts.speed;
     const animateCapture = opts.captures !== false;
+    if (victim && animateCapture) api.focus([from, victimAt, to]);
     try {
       let fn;
       if (victim && animateCapture) fn = LC.Sets.captureFor(set, type, victim.type);
@@ -802,5 +1115,5 @@
     return Promise.race([p, new Promise(r => setTimeout(r, ms))]);
   }
 
-  LC.Anim = { Ease, Sprite, Scene, makeApi, playMove, Defaults, lerp, clamp, rand };
+  LC.Anim = { Ease, Sprite, Scene, makeApi, playMove, Defaults, Decals, seeded, lerp, clamp, rand };
 })(typeof window !== 'undefined' ? window : globalThis);

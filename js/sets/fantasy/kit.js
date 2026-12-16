@@ -399,7 +399,7 @@
   /** Изображение юнита без оружия (оружие рисует анимация). */
   function bare(a, s) {
     const fac = facOf(a, s);
-    const px = Math.max(8, Math.round(a.size * (a.view.dpr || 1)));
+    const px = Math.max(8, Math.round(a.size * (a.view.dpr || 1) * (a.view.res || 1)));
     const key = fac.id + '|' + s.color + s.type + '|' + px;
     let cv = bareCache.get(key);
     if (!cv) {
@@ -553,7 +553,8 @@
     o = o || {};
     a.sparks(x, y, { count: o.count || 16, angle: dir > 0 ? 0 : PI, spread: o.spread || 1.8, colors: o.colors });
     if (o.flash !== false) a.flash('#ffffff', 90, 0.22);
-    a.shake(o.shake || 4, 200);
+    // удар: стоп-кадр, вспышка жертвы и тряска вдоль удара; сила — от тряски, если не задана
+    a.impact(x, y, { power: o.power === undefined ? Math.min(2, (o.shake || 4) / 4.5) : o.power, dir: dir > 0 ? 0 : PI, shake: o.shake || 4, slow: o.slow, target: o.target });
   }
   /** Ломаная молния от (x0,y0) к (x1,y1). */
   function bolt(x0, y0, x1, y1, rough, depth) {

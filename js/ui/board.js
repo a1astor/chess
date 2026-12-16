@@ -260,6 +260,11 @@
       this.marks = new Map();
       this.fallen = -1;
       this.scenes = [];
+      this.cinema = true;        // режиссура боя: камера, затемнение, стоп-кадры
+      this.cam = { x: 0, y: 0, z: 1, dim: 0, dx: 0, dy: 0, dr: 0 };
+      this.camPunch = 0;         // короткий «толчок» камеры при ударе
+      this.clock = 0;            // время цикла отрисовки, мс
+      this.decals = [];          // следы на клетках после взятий
       this.running = false;
       this.pending = false;
       this.handlers = {};
@@ -294,6 +299,7 @@
       this.sq = size / 8;
       this.canvas.width = Math.round(size * dpr);
       this.canvas.height = Math.round(size * dpr);
+      if (this.cam.z === 1) { this.cam.x = size / 2; this.cam.y = size / 2; }
       this.render();
     }
 
@@ -303,8 +309,10 @@
       this.requestRender();
     }
 
+    /** Во сколько раз картинки фигур подробнее клетки: при наезде камеры нужно больше точек. */
+    get res() { return this.cam.z > 1.02 ? 1.6 : 1; }
     pieceImage(type, color) {
-      return LC.Sets.image(LC.Sets.current(), color, type, this.sq * this.dpr);
+      return LC.Sets.image(LC.Sets.current(), color, type, Math.round(this.sq * this.dpr * this.res));
     }
 
     center(sq) {
@@ -338,7 +346,56 @@
     }
     isAnimating() { return this.scenes.some(s => !s.finished); }
     fastForward() { this.scenes.forEach(s => { if (!s.finished) s.speed = Math.max(s.speed, 8); }); }
-    clearScenes() { this.scenes.forEach(s => { s.finished = true; s.particles.length = 0; s.frags.length = 0; s.effects.length = 0; }); this.scenes = []; }
+    clearScenes() { this.scenes.forEach(s => { s.finished = true; s.particles.length = 0; s.frags.length = 0; s.effects.length = 0; }); this.scenes = []; this.clearDecals(); }
+
+    /* ---------------------- Камера и следы на клетках ---------------------- */
+    addDecal(d) {
+      d.born = this.clock;
+      this.decals.push(d);
+      if (this.decals.length > 12) this.decals.shift();
+      this._loop();
+    }
+    clearDecals() { if (this.decals.length) { this.decals.length = 0; this.requestRender(); } }
+
+    _camTarget() {
+      if (!this.cinema) return null;
+      for (let i = this.scenes.length - 1; i >= 0; i--) {
+        const sc = this.scenes[i];
+        if (!sc.finished && sc.focus) return sc.focus;
+      }
+      return null;
+    }
+    /** Плавно ведёт камеру к цели; true — камера в покое на всей доске. */
+    _camStep(dt) {
+      const c = this.cam, f = this._camTarget(), h = this.size / 2;
+      const k = 1 - Math.exp(-dt / (f ? 150 : 200));
+      const tz = f ? f.z : 1, tx = f ? f.x : h, ty = f ? f.y : h;
+      c.z += (tz - c.z) * k; c.x += (tx - c.x) * k; c.y += (ty - c.y) * k;
+      c.dim += ((f ? 1 : 0) - c.dim) * k;
+      if (f) {
+        if (c.dim < 0.05) { c.dx = f.dc.x; c.dy = f.dc.y; c.dr = f.dc.r; }
+        else { c.dx += (f.dc.x - c.dx) * k; c.dy += (f.dc.y - c.dy) * k; c.dr += (f.dc.r - c.dr) * k; }
+      }
+      this.camPunch = this.camPunch > 0.001 ? this.camPunch * Math.exp(-dt / 90) : 0;
+      if (!f && Math.abs(c.z - 1) < 0.002 && Math.abs(c.x - h) < 0.5 && Math.abs(c.y - h) < 0.5 && c.dim < 0.01 && !this.camPunch) {
+        c.z = 1; c.x = h; c.y = h; c.dim = 0;
+        return true;
+      }
+      return false;
+    }
+    _drawDecals(ctx) {
+      const S = this.sq;
+      for (const d of this.decals) {
+        const el = this.clock - d.born;
+        const al = Math.min(1, el / 160) * (el > d.life - d.fade ? Math.max(0, (d.life - el) / d.fade) : 1);
+        if (al <= 0) continue;
+        ctx.save();
+        ctx.globalAlpha = al;
+        ctx.translate(d.x, d.y);
+        try { d.draw(ctx, S, LC.Anim.seeded(d.seed), el); } catch (e) { console.error(e); }
+        ctx.restore();
+      }
+    }
 
     _loop() {
       if (this.running) return;
@@ -347,10 +404,13 @@
       const step = now => {
         const dt = Math.max(0, now - last);
         last = now;
+        this.clock += Math.min(dt, 50);
         for (const sc of this.scenes) sc.update(dt);
         this.scenes = this.scenes.filter(sc => !sc.finished || sc.busy);
+        const rest = this._camStep(Math.min(dt, 50));
+        if (this.decals.length) this.decals = this.decals.filter(d => this.clock - d.born < d.life);
         this.render();
-        if (this.scenes.length) requestAnimationFrame(step);
+        if (this.scenes.length || !rest || this.decals.length) requestAnimationFrame(step);
         else this.running = false;
       };
       requestAnimationFrame(step);
@@ -376,6 +436,14 @@
       for (const sc of this.scenes) { const o = sc.shakeOffset(); if (o) sh = o; }
       ctx.save();
       if (sh) ctx.translate(sh.x, sh.y);
+      // камера: наезд на место боя (края доски не выходят за кадр)
+      const cam = this.cam, cz = cam.z * (1 + this.camPunch);
+      if (cz > 1.0005) {
+        const half = size / (2 * cz);
+        const cx = Math.min(size - half, Math.max(half, cam.x)), cy = Math.min(size - half, Math.max(half, cam.y));
+        ctx.translate(size / 2, size / 2); ctx.scale(cz, cz); ctx.translate(-cx, -cy);
+        this._vt = { z: cz, cx, cy };
+      } else this._vt = null;
 
       // клетки (текстура, свет и тени — один раз в кэш)
       const px = Math.round(size * this.dpr);
@@ -429,6 +497,8 @@
         }
       }
 
+      if (this.decals.length) this._drawDecals(ctx);
+
       // возможные ходы (на полу, под фигурами)
       if (this.showTargets && this.targets.length) {
         for (const t of this.targets) {
@@ -481,6 +551,12 @@
           ctx.drawImage(img, c.x - S / 2, c.y - S / 2, S, S);
         }
       }
+      // затемнение доски вокруг места боя
+      if (cam.dim > 0.01) {
+        const g = ctx.createRadialGradient(cam.dx, cam.dy, cam.dr, cam.dx, cam.dy, cam.dr + S * 1.7);
+        g.addColorStop(0, 'rgba(6,5,10,0)'); g.addColorStop(1, `rgba(6,5,10,${(0.58 * cam.dim).toFixed(3)})`);
+        ctx.fillStyle = g; ctx.fillRect(-S, -S, size + 2 * S, size + 2 * S);
+      }
       for (const sc of this.scenes) sc.drawFrags(ctx);
       for (const sc of this.scenes) sc.drawEffects(ctx, 'over');
       for (const sc of this.scenes) sc.drawParticles(ctx);
@@ -526,7 +602,10 @@
     }
     _xy(e) {
       const r = this.canvas.getBoundingClientRect();
-      return { x: (e.clientX - r.left) * (this.size / r.width), y: (e.clientY - r.top) * (this.size / r.height) };
+      const x = (e.clientX - r.left) * (this.size / r.width), y = (e.clientY - r.top) * (this.size / r.height);
+      const v = this._vt;
+      if (!v) return { x, y };
+      return { x: (x - this.size / 2) / v.z + v.cx, y: (y - this.size / 2) / v.z + v.cy };
     }
     _down(e) {
       if (e.button === 2) { this.arrows = []; this.clearSelection(); return; }

@@ -48,6 +48,7 @@
       v.useSetTheme = S.get('useSetTheme');
       v.coords = S.get('coords');
       v.showTargets = S.get('showTargets');
+      v.cinema = S.get('animCinema');
       LC.Sound.enabled = S.get('sound');
       LC.Sound.setVolume(S.get('volume'));
       LC.Sets.use(S.get('pieceSet'));
@@ -290,6 +291,7 @@
         await this.animateEntry(before, this.game.history[ply - 1]);
         if (this.ply === this.game.ply) this.showPly();
       } else {
+        this.view.clearDecals();
         this.showPly();
       }
       this.refresh();
@@ -565,6 +567,7 @@
       await LC.Anim.playMove(v, { from, to, piece: b[from], captured: b[to], flags: LC.FLAGS.CAPTURE, promo: 0 }, { captures: true, speed: this.S.get('animSpeed') });
       await sleep(500);
       v.setBoard(saved.board);
+      v.clearDecals();
       v.lastMove = saved.lm; v.checkSq = saved.chk; v.fallen = saved.fallen; v.arrows = saved.arrows;
       this.busy = false;
       v.requestRender();

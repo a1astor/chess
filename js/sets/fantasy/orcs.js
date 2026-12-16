@@ -235,7 +235,8 @@
     a.sound('whoosh');
     await a.tween(120, e => { ang = a.lerp(1.3, -1.62, e); s.rot = dir * 0.12 * e; s.sy = 1 - 0.06 * e; }, 'inQuad');
     a.sound('chop'); a.sound('slash');
-    a.shake(7, 260);
+    a.impact(v.x, v.y - S * 0.3, { power: 1.7, dir: PI / 2, shake: 7 });
+    a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 1, r: 0.46, angle: PI / 2 });
     a.flash('#ffffff', 90, 0.25);
     a.sparks(v.x, v.y - S * 0.32, { count: 18, angle: -PI / 2, spread: 2.4 });
     const cut = a.slice(v, PI / 2 + dir * 0.06, { separation: 150, slide: 10, gravity: 1100 });
@@ -271,7 +272,8 @@
     }, 'inOutSine');
     s.z = 0;
     a.sound('thud'); a.sound('hit');
-    a.shake(6, 260);
+    a.impact(v.x, v.y - S * 0.05, { power: 1.3, shake: 6 });
+    a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 3, r: 0.36, angle: dir * 0.4 });
     K.dust(a, v.x, v.y + S * 0.33, { count: 12, speed: 90 });
     v.pivotY = 0.4;
     v.tint = '#ffffff';
@@ -280,6 +282,7 @@
     for (let i = 0; i < 3; i++) {
       a.sound(i === 1 ? 'growl' : 'hit');
       v.tintAmount = 0.6;
+      a.impact(v.x - dir * S * 0.05, v.y + S * 0.05, { power: 0.4, lines: false });
       a.burst(v.x - dir * S * 0.05, v.y + S * 0.05, { count: 5, colors: ['#ffffff', '#f2ead8'], shape: 'spark', speed: 180, size: 1.6, life: 220 });
       await a.tween(150, (e, t) => {
         s.rot = dir * (0.3 + 0.16 * Math.sin(PI * 2 * t));
@@ -341,7 +344,8 @@
       light = 0;
       v.tint = '#1b120c'; v.tintAmount = 0.3 + i * 0.25;
       a.sparks(v.x, v.y - S * 0.15, { count: 12, colors: ['#ffffff', '#cfefff', '#8fd8ff'] });
-      a.shake(5, 200);
+      a.impact(v.x, v.y - S * 0.2, { power: i === 2 ? 1.4 : 0.7, dir: PI / 2, shake: 5, color: '#cfefff', lines: i === 2 });
+      if (i === 0) a.decal('scorch', a.victimAt.x, a.victimAt.y, { r: 0.46 });
       await a.wait(110);
     }
     rain();
@@ -397,7 +401,9 @@
     a.tween(260, e => { armA = a.lerp(-0.4, 1.45, e); }, 'inOutQuad');
     // удар
     a.sound('boom'); a.sound('crunch');
-    a.shake(12, 460);
+    a.impact(v.x, v.y - S * 0.1, { power: 2, shake: 12, dir: PI / 2 });
+    a.decal('scorch', a.victimAt.x, a.victimAt.y, { r: 0.56 });
+    a.decal('crack', a.victimAt.x, a.victimAt.y, { r: 0.4 });
     a.flash('#ffb060', 170, 0.4);
     const gy = v.y + S * 0.34;
     let crater = 1;
@@ -454,6 +460,7 @@
     offSkull();
     a.sound('fire'); a.sound('hit');
     a.flash(FEL, 140, 0.3);
+    a.impact(tx, ty, { power: 1.3, color: '#d8ffb0' });
     a.burst(tx, ty, { count: 26, colors: [FEL, '#d8ffb0', '#2f9f20'], shape: 'glow', blend: 'lighter', speed: 220, size: 5, life: 600 });
     a.ring(tx, ty, { to: 55, color: FEL, width: 4, ms: 380 });
     v.tint = '#3fdc2a';
@@ -463,6 +470,7 @@
     });
     await a.tween(450, e => { v.tintAmount = 0.75 * e; });
     v.pivotY = 0.4;
+    a.decal('puddle', a.victimAt.x, a.victimAt.y, { color: '#46b82a', r: 0.4 });
     let pool = 0, poolA = 1;
     const gy = v.y + S * 0.36;
     const offPool = a.layer(ctx => {
@@ -514,7 +522,8 @@
       hits++;
       a.sound('slash'); a.sound('chop');
       a.sparks(v.x - dir * S * 0.15, v.y - S * 0.05, { count: 12, angle: dir > 0 ? 0 : PI, spread: 1.6 });
-      a.shake(3 + hits, 160);
+      a.impact(v.x - dir * S * 0.15, v.y - S * 0.05, { power: hits === 3 ? 1.8 : 0.6, dir: dir > 0 ? 0 : PI, shake: 3 + hits, lines: hits === 3 });
+      if (hits === 3) a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 3, r: 0.44, angle: dir * 0.2 });
       v.tint = '#ffffff'; v.tintAmount = 0.7;
       a.tween(160, (e, t) => { v.tintAmount = 0.7 * (1 - t); v.ox = dir * Math.sin(PI * t) * 5 * u; });
       if (hits === 3) {

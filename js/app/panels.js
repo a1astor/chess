@@ -422,6 +422,7 @@
           check('autoQueen', 'Автоматически превращать пешку в ферзя')),
         el('div', { class: 'card' }, el('h4', null, 'Анимации'),
           check('animCaptures', 'Анимации взятия'),
+          check('animCinema', 'Режиссура боя: камера, затемнение, стоп-кадр удара'),
           check('animMoves', 'Анимация обычных ходов'),
           check('animReplay', 'Анимации при просмотре партий'),
           el('label', { class: 'lbl' }, el('span', null, 'Скорость анимаций ', speedLbl), speed),

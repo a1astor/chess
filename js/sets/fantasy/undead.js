@@ -278,7 +278,8 @@
     rattle();
     const strike = k => {
       a.sound(k === 2 ? 'hit' : 'slash');
-      K.hit(a, v.x - dir * S * 0.12, v.y - S * 0.1, dir, { count: 10, flash: false, shake: 3 + k });
+      K.hit(a, v.x - dir * S * 0.12, v.y - S * 0.1, dir, { count: 10, flash: false, shake: 3 + k, power: k === 2 ? 1.3 : 0.6 });
+      if (k === 2) a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 2, r: 0.36, angle: dir * 0.3 });
       v.tint = '#ffffff'; v.tintAmount = 0.6;
       a.tween(150, (e, t) => { v.tintAmount = 0.6 * (1 - t); v.ox = dir * Math.sin(PI * t) * 4 * u; });
     };
@@ -317,6 +318,8 @@
     const reap = () => {
       a.sound('slash');
       a.flash('#bff4ff', 120, 0.3);
+      a.impact(v.x, v.y - S * 0.1, { power: 1.4, dir: Math.atan2(d.y, d.x), color: SOUL });
+      a.decal('ash', a.victimAt.x, a.victimAt.y, { color: '#5a5662' });
       const soul = a.addSprite({ type: v.type, color: v.color, x: v.x, y: v.y, layer: 2, tint: SOUL, tintAmount: 0.85, alpha: 0.8, trail: false });
       v.tint = '#4a4652'; v.tintAmount = 0.7;
       a.burst(v.x, v.y - S * 0.1, { count: 14, colors: [SOUL, '#ffffff', ICE], shape: 'glow', blend: 'lighter', speed: 120, size: 3, life: 600 });
@@ -383,6 +386,8 @@
       }
     }, 'linear');
     a.sound('crumble');
+    a.impact(v.x, v.y - S * 0.1, { power: 1, dir: null, color: '#e0d0ff' });
+    a.decal('ash', a.victimAt.x, a.victimAt.y, { color: '#77727d' });
     const top = K.world(a, s, NE_TOP[0], NE_TOP[1]);
     a.ring(top.x, top.y, { to: 30, color: PURPLE, width: 3, ms: 400 });
     a.burst(top.x, top.y, { count: 12, colors: [PURPLE, '#e0d0ff'], shape: 'glow', blend: 'lighter', speed: 90, size: 3, life: 500 });
@@ -428,7 +433,7 @@
         if (out > 0) { x += b.ex * S * 2.2 * out * out; y += b.ey * S * 2.2 * out; }
         b.x = x; b.y = y; b.al = Math.min(1, lt / 120) * (1 - out);
       }
-      if (el > 650 && !sound2) { sound2 = true; a.sound('bats'); }
+      if (el > 650 && !sound2) { sound2 = true; a.sound('bats'); a.impact(v.x, v.y - S * 0.1, { power: 0.7, dir: null, lines: false }); }
       if (el > 700 && el < 1400) {
         const k = (el - 700) / 700;
         v.alpha = 1 - k; v.z = S * 0.45 * k * k;
@@ -498,7 +503,8 @@
     await a.wait(120);
     a.sound('shatter');
     a.flash('#e8fbff', 130, 0.35);
-    a.shake(6, 260);
+    a.impact(v.x, v.y - S * 0.1, { power: 1.6, dir: ang, shake: 6, color: ICE });
+    a.decal('ice', a.victimAt.x, a.victimAt.y, { r: 0.4 });
     offC();
     const pieces = a.shatter(v, { grid: 5, force: 360, upward: 160, edge: 'rgba(230,250,255,0.85)' });
     a.burst(v.x, v.y - S * 0.1, { count: 18, colors: ['#ffffff', ICE, '#dff8ff'], shape: 'shard', speed: 260, size: 3.5, life: 800, gravity: 700, spin: 10, floor: v.y + S * 0.38 });
@@ -523,9 +529,9 @@
     a.sound('whoosh');
     await a.tween(130, e => { ang = a.lerp(0.55, DOWN, e); s.z = 4 * u * (1 - e); }, 'inQuad');
     a.sound('crunch');
-    a.shake(5, 200);
     const tp = K.tip(LG[0], LG[1], DOWN, 0.44);
     const p0 = K.world(a, s, tp[0], tp[1]);
+    a.impact(p0.x, p0.y, { power: 1, dir: PI / 2, target: null, color: ICE });
     a.burst(p0.x, p0.y, { count: 10, colors: ['#ffffff', ICE], shape: 'shard', speed: 150, size: 3, life: 500, gravity: 600 });
     // ледяная дорожка
     const gy = v.y + S * 0.3;
@@ -566,7 +572,8 @@
     }
     // шипы
     a.sound('freeze'); a.sound('crunch');
-    a.shake(8, 300);
+    a.impact(v.x, gy - S * 0.3, { power: 1.5, dir: -PI / 2, shake: 8, color: ICE });
+    a.decal('ice', a.victimAt.x, a.victimAt.y, { r: 0.55 });
     a.flash('#dff6ff', 130, 0.35);
     v.tint = '#bfe8ff';
     await a.tween(200, e => { spK = e; v.tintAmount = 0.6 * e; block = e; v.oy = -4 * u * e; }, 'outBack');
@@ -574,7 +581,7 @@
     await a.wait(380);
     // всё разлетается
     a.sound('shatter');
-    a.shake(6, 220);
+    a.impact(v.x, v.y - S * 0.15, { power: 1.8, shake: 6, slow: 300, color: ICE });
     block = 0;
     const pieces = a.shatter(v, { grid: 4, force: 340, upward: 260, edge: 'rgba(225,248,255,0.85)' });
     a.burst(v.x, gy - S * 0.25, { count: 26, colors: ['#ffffff', ICE, '#bfe8ff', '#6ab4e0'], shape: 'shard', speed: 300, size: 4, life: 900, gravity: 800, spin: 12, floor: gy + S * 0.06 });

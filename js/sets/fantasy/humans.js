@@ -235,7 +235,8 @@
     await a.tween(110, e => { ang = a.lerp(1.0, -2.05, e); s.rot = dir * 0.08 * e; }, 'inQuad');
     a.sound('slash'); a.sound('hit');
     v.tint = '#ffffff'; v.tintAmount = 0.8;
-    K.hit(a, v.x - dir * S * 0.12, v.y - S * 0.05, dir);
+    K.hit(a, v.x - dir * S * 0.12, v.y - S * 0.05, dir, { power: 1.2 });
+    a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 2, r: 0.36, angle: dir * 0.35 });
     const fall = K.knockBack(a, v, dir, { dist: 0.32 });
     await a.tween(260, e => { ang = a.lerp(-2.05, -0.12, e); s.rot = dir * 0.08 * (1 - e); }, 'outQuad');
     await fall;
@@ -270,7 +271,8 @@
       if (!struck && e >= hitAt) {
         struck = true;
         a.sound('hit'); a.sound('clang');
-        K.hit(a, v.x - d.x * S * 0.15, v.y - S * 0.08, dir, { shake: 7, count: 22 });
+        K.hit(a, v.x - d.x * S * 0.15, v.y - S * 0.08, dir, { shake: 7, count: 22, power: 1.7 });
+        a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 3, r: 0.42, angle: Math.atan2(d.y, d.x) });
         v.tint = '#ffffff'; v.tintAmount = 0.7;
         flight = K.launch(a, v, { dx: d.x * 1.5, dy: d.y * 1.5, h: 1.1, spin: dir * 9, ms: 760 })
           .then(() => { K.dust(a, v.x, v.y + S * 0.3, { count: 10 }); a.sound('thud'); });
@@ -330,6 +332,8 @@
       if (Math.random() < 0.7) a.emit({ x: v.x + a.rand(-0.25, 0.25) * S, y: v.y + S * 0.3, vy: -a.rand(60, 140) * u, size: a.rand(1.5, 2.5) * u, color: '#fff3c0', shape: 'glow', blend: 'lighter', life: 600 });
     });
     a.flash('#fff6d0', 200, 0.45);
+    a.impact(v.x, v.y - S * 0.1, { power: 1.2, dir: PI / 2, color: '#fff3c0' });
+    a.decal('rune', a.victimAt.x, a.victimAt.y, { color: '#ffd76a' });
     a.sound('shatter');
     const dis = a.dissolve(v, { colors: ['#fff6cf', '#ffe08a', '#ffffff'], shape: 'glow', blend: 'lighter', speed: 100, gravity: -110, life: 1000, sweep: 'up', sweepMs: 320, step: 3.6 });
     a.tween(420, e => { seal = 1 - e; gl = 1 - e; });
@@ -375,10 +379,12 @@
         v.tint = '#ffffff'; v.tintAmount = 0.6;
         a.tween(160, e => { v.tintAmount = 0.6 * (1 - e); });
         a.burst(tx, ty, { count: 5, colors: ['#9a6c3c', '#e9e4d8'], shape: 'square', speed: 90, size: 2, life: 400, gravity: 400 });
+        a.impact(tx, ty, { power: 0.4, lines: false, dir: ar.ang });
       }));
       await a.wait(120);
     }
     await a.all(jobs);
+    a.decal('arrows', a.victimAt.x, a.victimAt.y, { n: 5, color: '#e9e4d8' });
     await a.wait(150);
     await K.knockBack(a, v, K.dirSign(a, s, v.x), { dist: 0.25, ms: 700 });
     offS(); offA();
@@ -429,6 +435,8 @@
       v.z = Math.sin(PI * t) * S * 0.1;
     }, 'linear');
     a.sound('puff'); a.sound('magic');
+    a.impact(v.x, v.y - S * 0.1, { power: 1, dir: null, target: null, color: '#ffd6f2' });
+    a.decal('stars', a.victimAt.x, a.victimAt.y, { color: '#ff9ce0' });
     a.smoke(v.x, v.y - S * 0.05, { count: 18, speed: 110, size: 12, life: 900, gravity: -20, colors: ['rgba(255,210,240,0.75)', 'rgba(255,255,255,0.8)', 'rgba(200,170,255,0.7)'] });
     a.burst(v.x, v.y - S * 0.1, { count: 14, colors: ['#ff8ad8', '#9fe8ff', '#ffffff'], shape: 'star', blend: 'lighter', speed: 200, size: 4, life: 700, spin: 8 });
     offRing();
@@ -478,7 +486,8 @@
     }, 'inOutSine');
     s.z = 0;
     a.sound('boom'); a.sound('clang');
-    a.shake(11, 420);
+    a.impact(v.x, v.y - S * 0.1, { power: 2, shake: 11, dir: PI / 2 });
+    a.decal('crack', a.victimAt.x, a.victimAt.y, { r: 0.52 });
     a.flash('#fff3c4', 160, 0.4);
     const gy = v.y + S * 0.33;
     a.ring(v.x, gy, { flat: true, to: 72, color: 'rgba(255,214,110,0.95)', width: 6, ms: 520, layer: 'under' });

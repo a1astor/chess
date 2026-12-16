@@ -74,9 +74,10 @@
       });
       a.burst(x1, y1, { count: 8, colors: [n.line, '#fff'], shape: 'spark', blend: 'lighter', speed: 260, size: 1.5, life: 260 });
       v.tint = n.line; v.tintAmount = 0.3 + i * 0.25;
-      a.shake(2, 100);
+      a.impact(x1, y1, { power: i === 2 ? 0.9 : 0.45, lines: i === 2, color: n.line });
     }
     await a.wait(80);
+    a.decal('scorch', a.victimAt.x, a.victimAt.y, { r: 0.32, ember: false });
     const d = derez(a, v, NEON[a.victimColor].line);
     await a.moveTo(s, a.to.x, a.to.y, 360, 'inOutCubic');
     s.z = 0;
@@ -126,6 +127,8 @@
     });
     v.ox = 0;
     a.flash('#ffffff', 140, 0.35);
+    a.impact(v.x, v.y - a.size * 0.05, { power: 1.3, color: n.line });
+    a.decal('scorch', a.victimAt.x, a.victimAt.y, { r: 0.4 });
     const d = derez(a, v, NEON[a.victimColor].line);
     await a.moveTo(s, a.to.x, a.to.y, 380, 'inOutSine');
     await a.all(a.animate(s, { z: 0 }, 160), a.tween(160, e => { s.glowSize = 20 * u * (1 - e); }));
@@ -137,6 +140,7 @@
   async function rookMissile(a) {
     const s = a.attacker, v = a.victim, u = a.unit;
     const n = neonOf(a.attackerColor);
+    a.focus([a.from, a.victimAt, a.to], { margin: { t: 2.7 } }); // ракета взлетает высоко
     s.pivotY = 0.4;
     await a.animate(s, { sy: 0.85 }, 150, 'outQuad');
     a.sound('whoosh');
@@ -169,7 +173,8 @@
     }, 'inQuad');
     off();
     a.sound('boom');
-    a.shake(10, 420);
+    a.impact(v.x, v.y, { power: 2, shake: 10, color: n.line });
+    a.decal('scorch', a.victimAt.x, a.victimAt.y, { r: 0.5 });
     a.flash(n.line, 160, 0.35);
     a.ring(v.x, v.y, { to: 70, color: n.line, width: 5, ms: 420 });
     a.ring(v.x, v.y, { to: 45, color: '#ffffff', width: 3, ms: 300 });

@@ -54,6 +54,8 @@
    *           a.tween(мс, (e, t) => {...}), a.wait(мс), a.all(p1, p2)
    * Эффекты:  a.burst / a.sparks / a.smoke / a.ring / a.shatter / a.slice / a.dissolve
    *           a.shake(сила, мс), a.flash(цвет, мс), a.effect(мс, (ctx, t) => рисование)
+   * Режиссура: a.impact(x, y, { power }) — удар со стоп-кадром; a.decal('scorch', x, y) — след на клетке;
+   *           a.focus([точки]) — куда смотрит камера (по умолчанию — на место боя)
    *           a.sound('boom' | 'hit' | 'slash' | 'magic' | 'zap' | 'whoosh' | …)
    */
 
@@ -65,7 +67,8 @@
     a.tremble(v, 300);                                        // жертва дрожит
     await a.jump(s, v.x, v.y - a.size * 0.1, a.size * 0.5, 320, 'inQuad');
     a.sound('shatter');
-    a.shake(6, 250);
+    a.impact(v.x, v.y, { power: 1.2 });         // стоп-кадр, вспышка жертвы, тряска
+    a.decal('crack', a.victimAt.x, a.victimAt.y); // трещины на клетке
     a.sparks(v.x, v.y, { colors: ['#fff', '#ffe08a'] });
     const shards = a.shatter(v, { grid: 5, force: 300 });    // осколки
     await a.moveTo(s, a.to.x, a.to.y, 200, 'outQuad');

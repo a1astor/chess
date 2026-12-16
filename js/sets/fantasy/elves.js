@@ -305,13 +305,14 @@
       const la = v.sx < 0 ? PI - ang : ang;
       stuck.push({ x: lp.x, y: lp.y, ang: la - v.rot });
       a.sound('hit');
-      a.shake(3, 140);
+      a.impact(tg.x, tg.y, { power: shot ? 1 : 0.5, dir: ang, shake: 3, lines: !!shot });
       v.tint = '#ffffff'; v.tintAmount = 0.7;
       a.tween(180, e => { v.tintAmount = 0.7 * (1 - e); v.ox = Math.cos(ang) * 4 * u * Math.sin(PI * e); });
       a.burst(tg.x, tg.y, { count: 6, colors: ['#f2ecd8', LEAF], shape: 'square', speed: 110, size: 2, life: 420, gravity: 420 });
       await a.wait(shot ? 120 : 200);
     }
     a.tween(260, e => { rb = rb * (1 - e); });
+    a.decal('arrows', a.victimAt.x, a.victimAt.y, { n: 2, color: '#f2ecd8', r: 0.3 });
     await K.knockBack(a, v, K.dirSign(a, s, v.x), { dist: 0.18, ms: 900 });
     offS(); off(); s.image = null;
     await K.finish(a, { hop: 3 });
@@ -339,7 +340,8 @@
     }, 'inQuad');
     trail(); s.z = 0;
     a.sound('hit'); a.sound('thud');
-    a.shake(7, 260);
+    a.impact(v.x, v.y - S * 0.05, { power: 1.6, shake: 7 });
+    a.decal('leaves', a.victimAt.x, a.victimAt.y, { colors: [LEAF, LEAF_L, GOLD, '#ffffff'] });
     a.flash('#ffffff', 80, 0.2);
     K.leaves(a, v.x, v.y - S * 0.05, { count: 18, colors: [LEAF, LEAF_L, GOLD, '#ffffff'] });
     // рога вверх — жертва взлетает
@@ -410,10 +412,12 @@
     await a.tween(250, e => { v.tintAmount = 0.35 * e; });
     // утаскивают под землю
     a.sound('growl');
+    a.impact(v.x, v.y, { power: 0.8, dir: PI / 2, lines: false, shake: 3 });
     v.clip = (ctx, S2) => ctx.rect(-S2, -S2 * 2, S2 * 2, S2 * 2.34 - sink);
     await a.tween(750, e => { sink = e * S * 0.9; v.oy = sink; hole = 0.9 + 0.1 * Math.sin(PI * e); }, 'inQuad');
     v.visible = false;
     offV(); offG();
+    a.decal('leaves', a.victimAt.x, a.victimAt.y, { n: 16, colors: ['#ffd6e8', '#ffffff', '#ffe27a', '#c9b8ff', LEAF, LEAF_L] });
     K.dust(a, v.x, gy, { count: 8, speed: 40 });
     // цветы
     const flowers = [];
@@ -470,7 +474,9 @@
     a.sound('whoosh');
     await a.tween(150, e => { ang = a.lerp(0.35, -1.92, e); s.rot = dir * 0.1 * e; }, 'inQuad');
     a.sound('crunch'); a.sound('thud');
-    a.shake(10, 380);
+    a.impact(v.x, v.y - S * 0.1, { power: 2, dir: PI / 2, shake: 10 });
+    a.decal('crack', a.victimAt.x, a.victimAt.y, { r: 0.5 });
+    a.decal('leaves', a.victimAt.x, a.victimAt.y, { n: 8 });
     a.flash('#ffffff', 80, 0.2);
     K.dust(a, v.x, v.y + S * 0.3, { count: 16, speed: 120, size: 10 });
     K.leaves(a, v.x - dir * S * 0.05, v.y - S * 0.1, { count: 22, speed: 220 });
@@ -548,6 +554,8 @@
     await a.wait(260);
     a.sound('magic');
     a.flash('#dfe9ff', 160, 0.3);
+    a.impact(v.x, v.y - S * 0.1, { power: 1.1, dir: PI / 2, color: MOON });
+    a.decal('stars', a.victimAt.x, a.victimAt.y, { color: MOON });
     const dis = a.dissolve(v, { colors: ['#ffffff', '#dfe9ff', MOON, '#9fb8ff'], shape: 'star', blend: 'lighter', sweep: 'up', sweepMs: 520, speed: 55, spread: 1.2, gravity: -40, life: 1100, step: 4 });
     await a.wait(300);
     a.tween(600, e => { night = 1 - e; moon = 1 - e; beam = 1 - e; gl = 1 - e; s.z = 5 * u * (1 - e); }).then(() => { offN(); offG(); });
@@ -596,7 +604,8 @@
       spin += 0.55; blur = 1;
       if (!cut && Math.hypot(gx - p0.x, gy - p0.y) >= L) {
         a.sound('slash'); a.sound('clang');
-        a.shake(5, 200);
+        a.impact(pv.x, pv.y, { power: 1.4, dir: Math.atan2(uy, ux), shake: 5, slow: 240 });
+        a.decal('slash', a.victimAt.x, a.victimAt.y, { n: 1, r: 0.5, angle: Math.atan2(uy, ux) });
         a.sparks(pv.x, pv.y, { count: 16, angle: Math.atan2(uy, ux), spread: 1.4, colors: ['#ffffff', '#dff7e6', GOLD] });
         cut = a.slice(v, Math.atan2(uy, ux) + 0.15, { separation: 120, slide: 60 });
       }
