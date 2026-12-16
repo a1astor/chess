@@ -679,7 +679,7 @@
             x: cx0 + (lx - 0.5) * size * s.sx, y: cy0 + (ly - 0.5) * size * s.sy,
             vx: Math.cos(an) * sp * rand(0.3, 1), vy: Math.sin(an) * sp * rand(0.3, 1),
             gravity: (o.gravity || 0) * u, drag: o.drag || 0.8, size: o.size ? o.size * u : (size / cnt) * 0.62,
-            color: Array.isArray(o.colors) ? o.colors[(i + j) % o.colors.length] : color,
+            color: Array.isArray(o.colors) ? o.colors[Math.floor(Math.random() * o.colors.length)] : color,
             shape: o.shape || 'square', blend: o.blend || 'source-over', life: rand(0.6, 1) * (o.life || 900),
             delay, fadeStart: 0.2, grow: o.grow || 0, vr: rand(-4, 4),
             floor: o.floor === undefined ? null : o.floor + rand(-0.04, 0.04) * S, bounce: o.bounce === undefined ? 0.15 : o.bounce
