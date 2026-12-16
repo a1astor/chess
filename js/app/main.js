@@ -1,0 +1,26 @@
+/* Точка входа: загрузка пользовательских наборов, книги дебютов и интерфейса. */
+(function (root) {
+  'use strict';
+  const LC = root.LC;
+
+  function boot() {
+    LC.Book.build();
+    // наборы, загруженные пользователем через интерфейс
+    LC.KV.get('userSets', []).forEach(s => {
+      try {
+        const ids = LC.Sets.loadFromCode(s.code, s.name);
+        ids.forEach(id => { const set = LC.Sets.get(id); if (set) set.user = s.name; });
+      } catch (e) { console.error('Набор «' + s.name + '» не загружен:', e); }
+    });
+    if (!LC.Sets.get(LC.Settings.get('pieceSet'))) LC.Settings.set('pieceSet', 'classic');
+
+    const app = new LC.App();
+    LC.app = app;
+    LC.Panels.init(app);
+    const S = LC.Settings;
+    app.newGame({ vs: 'ai', color: 'w', level: S.get('aiLevel') });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})(typeof window !== 'undefined' ? window : globalThis);

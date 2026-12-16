@@ -1,0 +1,772 @@
+/* ==========================================================================
+ *  Контроллер: партия, режимы (игра / просмотр / тренировка), ИИ, навигация.
+ * ========================================================================== */
+(function (root) {
+  'use strict';
+  const LC = root.LC;
+  const { $, $$, el, toast, modal, pieceIcon, sleep, today, recordFromGame } = LC.UI;
+
+  const RESULT_TEXT = { '1-0': 'Победа белых', '0-1': 'Победа чёрных', '1/2-1/2': 'Ничья', '*': 'Партия не окончена' };
+  const START_COUNT = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+  const VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+
+  class App {
+    constructor() {
+      this.S = LC.Settings;
+      this.view = new LC.BoardView($('#board'));
+      this.game = new LC.Game();
+      this.ply = 0;
+      this.mode = 'play';           // play | view | train
+      this.players = { w: 'human', b: 'ai' };
+      this.level = this.S.get('aiLevel');
+      this.token = 0;
+      this.busy = false;
+      this.thinking = false;
+      this.autoplayOn = false;
+      this.trainer = null;
+      this.trainMsg = '';
+      this.trainResult = null;
+      this.study = null;
+      this.dbId = null;
+      this.saved = false;
+      this.ended = false;
+      this.listeners = [];
+      this.view.handlers = {
+        canSelect: sq => this.canSelect(sq),
+        targets: sq => this.targetsFor(sq),
+        move: (f, t) => this.onUserMove(f, t)
+      };
+      this.applySettings();
+      this.bindUI();
+    }
+
+    onRefresh(fn) { this.listeners.push(fn); }
+
+    applySettings() {
+      const S = this.S, v = this.view;
+      v.themeId = S.get('theme');
+      v.useSetTheme = S.get('useSetTheme');
+      v.coords = S.get('coords');
+      v.showTargets = S.get('showTargets');
+      LC.Sound.enabled = S.get('sound');
+      LC.Sound.setVolume(S.get('volume'));
+      LC.Sets.use(S.get('pieceSet'));
+      $('#btnSound').textContent = S.get('sound') ? '🔊' : '🔇';
+      v.requestRender();
+      this.refresh();
+    }
+
+    /* ------------------------------ Режимы ------------------------------ */
+    stopAll() {
+      this.token++;
+      this.thinking = false;
+      this.view.clearScenes();
+      this.busy = false;
+      this.stopAutoplay();
+      this.hideBanner();
+      this.view.arrows = [];
+      this.view.marks.clear();
+      this.view.fallen = -1;
+    }
+
+    newGame(opts) {
+      opts = opts || {};
+      this.stopAll();
+      const vs = opts.vs || 'ai';
+      let color = opts.color || 'w';
+      if (color === 'r') color = Math.random() < 0.5 ? 'w' : 'b';
+      this.level = opts.level === undefined ? this.level : opts.level;
+      this.mode = 'play';
+      this.trainer = null; this.study = null; this.trainResult = null;
+      this.dbId = null; this.saved = false; this.ended = false;
+      this.game.reset(opts.fen);
+      const name = this.S.get('playerName') || 'Игрок';
+      const aiName = 'Компьютер (' + LC.AI.LEVELS[this.level].name + ')';
+      if (vs === 'ai') {
+        this.players = color === 'w' ? { w: 'human', b: 'ai' } : { w: 'ai', b: 'human' };
+        this.game.headers = { Event: 'Партия с компьютером', Site: 'Живые шахматы', Date: today(), White: color === 'w' ? name : aiName, Black: color === 'b' ? name : aiName };
+      } else {
+        this.players = { w: 'human', b: 'human' };
+        this.game.headers = { Event: 'Партия двух игроков', Site: 'Живые шахматы', Date: today(), White: 'Белые', Black: 'Чёрные' };
+      }
+      this.view.flipped = vs === 'ai' && color === 'b';
+      this.ply = 0;
+      this.showPly();
+      this.refresh();
+      this.maybeAI();
+    }
+
+    loadGame(game, meta) {
+      this.stopAll();
+      meta = meta || {};
+      this.mode = 'view';
+      this.trainer = null; this.trainResult = null;
+      this.study = meta.study || null;
+      this.game = game;
+      this.dbId = meta.id || null;
+      this.saved = !!meta.id;
+      this.ended = false;
+      this.players = { w: 'human', b: 'human' };
+      this.view.flipped = !!meta.flipped;
+      this.ply = meta.ply === 'end' ? game.ply : 0;
+      this.showPly();
+      this.refresh();
+    }
+
+    playFromHere(vs, color) {
+      if (this.mode !== 'view' && this.mode !== 'train') return;
+      this.stopAll();
+      const g = this.game;
+      g.truncate(this.ply);
+      g.forced = null;
+      this.mode = 'play';
+      this.study = null; this.trainer = null; this.trainResult = null;
+      this.dbId = null; this.saved = false; this.ended = false;
+      const turn = g.pos.turnColor();
+      if (vs === 'ai') {
+        const human = color || turn;
+        this.players = human === 'w' ? { w: 'human', b: 'ai' } : { w: 'ai', b: 'human' };
+        this.view.flipped = human === 'b';
+      } else this.players = { w: 'human', b: 'human' };
+      g.headers = Object.assign({}, g.headers, { Event: (g.headers.Event || 'Партия') + ' (продолжение)', Date: today(), Result: '*' });
+      this.refresh();
+      this.maybeAI();
+    }
+
+    /* ------------------------------ Ходы ------------------------------ */
+    isLive() { return this.ply === this.game.ply; }
+
+    canSelect(sq) {
+      if (this.busy || this.thinking || this.mode === 'view' || !this.isLive() || this.ended) return false;
+      const pos = this.game.pos, p = pos.board[sq];
+      if (!p) return false;
+      const color = (p & LC.WHITE) ? 'w' : 'b';
+      if (color !== pos.turnColor()) return false;
+      if (this.mode === 'train') return this.trainer && !this.trainer.done && color === this.trainer.color;
+      return this.players[color] === 'human';
+    }
+
+    targetsFor(sq) {
+      const seen = new Map();
+      for (const m of this.game.pos.legalMoves()) if (m.from === sq && !seen.has(m.to)) seen.set(m.to, { to: m.to, capture: !!m.captured });
+      return Array.from(seen.values());
+    }
+
+    async onUserMove(from, to) {
+      const legal = this.game.pos.legalMoves().filter(m => m.from === from && m.to === to);
+      if (!legal.length) return;
+      let m = legal[0];
+      if (legal.length > 1) {
+        const color = (m.piece & LC.WHITE) ? 'w' : 'b';
+        const t = this.S.get('autoQueen') ? LC.QUEEN : await this.askPromotion(to, color);
+        if (!t) return;
+        m = legal.find(x => x.promo === t) || m;
+      }
+      if (this.mode === 'train') return this.trainUserMove(m);
+      await this.playMove(m);
+    }
+
+    askPromotion(sq, color) {
+      return new Promise(resolve => {
+        const box = $('#promo');
+        box.innerHTML = '';
+        const c = this.view.center(sq);
+        const S = this.view.sq;
+        box.style.left = Math.max(0, Math.min(this.view.size - S * 4.2, c.x - S * 2.1)) + 'px';
+        box.style.top = Math.max(0, Math.min(this.view.size - S * 1.2, c.y - S * 0.6)) + 'px';
+        const done = t => { box.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(t); };
+        const onKey = e => { if (e.key === 'Escape') done(null); };
+        [['q', LC.QUEEN], ['r', LC.ROOK], ['b', LC.BISHOP], ['n', LC.KNIGHT]].forEach(([t, code]) => {
+          box.appendChild(el('button', { class: 'promo-btn', title: { q: 'Ферзь', r: 'Ладья', b: 'Слон', n: 'Конь' }[t], onclick: () => done(code) }, pieceIcon(t, color, Math.round(S * 0.8))));
+        });
+        box.appendChild(el('button', { class: 'promo-x', title: 'Отмена', onclick: () => done(null) }, '×'));
+        box.classList.remove('hidden');
+        document.addEventListener('keydown', onKey);
+      });
+    }
+
+    async playMove(m, opts) {
+      opts = opts || {};
+      const tok = this.token;
+      const before = new Int8Array(this.game.pos.board);
+      const entry = this.game.move(m);
+      if (!entry) return null;
+      this.ply = this.game.ply;
+      this.saved = false;
+      this.refresh();
+      await this.animateEntry(before, entry, opts);
+      if (tok !== this.token) return entry;
+      this.afterMove();
+      return entry;
+    }
+
+    async animateEntry(before, entry, opts) {
+      opts = opts || {};
+      const v = this.view, S = this.S;
+      v.clearSelection();
+      v.arrows = []; v.marks.clear(); v.fallen = -1; v.checkSq = -1;
+      v.lastMove = { from: entry.move.from, to: entry.move.to };
+      const capture = !!entry.move.captured;
+      const anim = !opts.instant && (S.get('animMoves') || (capture && S.get('animCaptures')));
+      if (anim) {
+        this.busy = true;
+        v.setBoard(before);
+        await LC.Anim.playMove(v, entry.move, { captures: S.get('animCaptures'), speed: S.get('animSpeed') * (opts.speed || 1) });
+        this.busy = false;
+      } else {
+        LC.Sound.play(capture ? 'capture' : 'move');
+      }
+      const pos = new LC.Position(entry.fen);
+      v.setBoard(pos);
+      if (pos.inCheck()) {
+        v.checkSq = pos.kings[pos.turn === LC.WHITE ? 0 : 1];
+        if (pos.hasLegalMove()) LC.Sound.play('check');
+      }
+      v.requestRender();
+    }
+
+    afterMove() {
+      this.refresh();
+      if (this.mode !== 'play') return;
+      const st = this.game.status();
+      if (st.over) return this.onGameOver(st);
+      this.maybeAI();
+    }
+
+    maybeAI() {
+      if (this.mode !== 'play' || this.ended || !this.isLive()) return;
+      const turn = this.game.pos.turnColor();
+      if (this.players[turn] === 'ai') this.aiMove();
+    }
+
+    async aiMove() {
+      const tok = this.token;
+      this.thinking = true;
+      this.refresh();
+      await sleep(220);
+      if (tok !== this.token) return;
+      const lvl = LC.AI.LEVELS[this.level] || LC.AI.LEVELS[2];
+      let m = null;
+      try {
+        m = await LC.AI.think(this.game.pos, {
+          depth: lvl.depth, timeMs: lvl.timeMs, noise: lvl.noise,
+          book: pos => (Math.random() < lvl.bookChance ? LC.Book.randomMove(pos) : null)
+        });
+      } catch (e) { console.error(e); }
+      if (tok !== this.token) return;
+      this.thinking = false;
+      if (!m) { this.refresh(); return; }
+      if (!this.isLive()) { this.ply = this.game.ply; this.showPly(); }
+      await this.playMove(m);
+    }
+
+    /* ---------------------------- Навигация ---------------------------- */
+    showPly() {
+      const v = this.view, g = this.game;
+      const pos = g.positionAt(this.ply);
+      v.setBoard(pos);
+      v.clearSelection();
+      v.arrows = []; v.marks.clear();
+      v.lastMove = this.ply > 0 ? { from: g.history[this.ply - 1].move.from, to: g.history[this.ply - 1].move.to } : null;
+      v.checkSq = pos.inCheck() ? pos.kings[pos.turn === LC.WHITE ? 0 : 1] : -1;
+      v.fallen = -1;
+      if (this.ply === g.ply && this.ply > 0) {
+        const st = g.status();
+        if (st.over && st.reason === 'checkmate') v.fallen = v.checkSq;
+      }
+      v.requestRender();
+    }
+
+    async goto(ply, animate) {
+      if (this.busy) { this.view.fastForward(); return; }
+      ply = Math.max(0, Math.min(this.game.ply, ply));
+      if (ply === this.ply) return;
+      if (this.mode === 'train' && this.trainer && !this.trainer.done) return;
+      const prev = this.ply;
+      this.ply = ply;
+      if (ply === prev + 1 && animate !== false && this.S.get('animReplay')) {
+        const before = new Int8Array(this.game.positionAt(prev).board);
+        this.refresh();
+        await this.animateEntry(before, this.game.history[ply - 1]);
+        if (this.ply === this.game.ply) this.showPly();
+      } else {
+        this.showPly();
+      }
+      this.refresh();
+    }
+
+    toggleAutoplay() {
+      if (this.autoplayOn) return this.stopAutoplay();
+      if (this.ply >= this.game.ply) this.goto(0, false);
+      this.autoplayOn = true;
+      this.refresh();
+      const tok = this.token;
+      (async () => {
+        await sleep(400);
+        while (this.autoplayOn && tok === this.token && this.ply < this.game.ply) {
+          await this.goto(this.ply + 1, true);
+          await sleep(650);
+        }
+        this.autoplayOn = false;
+        this.refresh();
+      })();
+    }
+    stopAutoplay() { this.autoplayOn = false; this.refresh && $('#btnAutoplay') && ($('#btnAutoplay').textContent = '▶ Авто'); }
+
+    undo() {
+      if (this.mode !== 'play' || !this.game.ply) return;
+      const vsAI = this.players.w !== this.players.b;
+      this.stopAll();
+      let n = 1;
+      if (vsAI) {
+        const human = this.players.w === 'human' ? 'w' : 'b';
+        const turn = this.game.pos.turnColor();
+        n = turn === human ? 2 : 1;
+        if (this.ended && turn !== human) n = 1;
+      }
+      this.game.truncate(Math.max(0, this.game.ply - n));
+      this.ply = this.game.ply;
+      this.ended = false;
+      this.showPly();
+      this.refresh();
+      this.maybeAI();
+    }
+
+    resign() {
+      if (this.mode !== 'play' || this.ended || !this.game.ply) return;
+      const vsAI = this.players.w !== this.players.b;
+      const loser = vsAI ? (this.players.w === 'human' ? 'w' : 'b') : this.game.pos.turnColor();
+      this.stopAll();
+      this.game.setResult(loser === 'w' ? '0-1' : '1-0', 'resign');
+      this.ply = this.game.ply;
+      this.showPly();
+      this.onGameOver(this.game.status());
+    }
+
+    offerDraw() {
+      if (this.mode !== 'play' || this.ended || !this.game.ply) return;
+      const vsAI = this.players.w !== this.players.b;
+      if (vsAI) {
+        const ai = this.players.w === 'ai' ? 'w' : 'b';
+        const pos = this.game.pos;
+        let ev = LC.AI.evaluate(pos);
+        if (pos.turnColor() !== ai) ev = -ev;
+        if (ev > 30) { toast('Компьютер отклонил ничью', 'warn'); return; }
+      }
+      this.stopAll();
+      this.game.setResult('1/2-1/2', 'agreement');
+      this.onGameOver(this.game.status());
+    }
+
+    async hint() {
+      if (this.mode === 'train') return this.trainHint();
+      if (this.mode !== 'play' || !this.isLive() || this.ended || this.busy || this.thinking) return;
+      const turn = this.game.pos.turnColor();
+      if (this.players[turn] !== 'human') return;
+      const tok = this.token;
+      toast('Ищу хороший ход…');
+      const m = await LC.AI.think(this.game.pos, { depth: 4, timeMs: 1500, book: pos => LC.Book.randomMove(pos) });
+      if (tok !== this.token || !m || this.game.pos.turnColor() !== turn) return;
+      this.view.arrows = [{ from: m.from, to: m.to }];
+      this.view.requestRender();
+    }
+
+    onGameOver(st) {
+      this.ended = true;
+      this.thinking = false;
+      this.refresh();
+      const v = this.view;
+      if (st.reason === 'checkmate') {
+        const pos = this.game.pos;
+        const ksq = pos.kings[pos.turn === LC.WHITE ? 0 : 1];
+        this.busy = true;
+        const sc = v.newScene();
+        const info = LC.pieceInfo(pos.board[ksq]);
+        const c = v.center(ksq);
+        sc.hidden.add(ksq);
+        const s = sc.addSprite({ type: info.type, color: info.color, x: c.x, y: c.y, pivotY: 0.4 });
+        const dir = info.color === 'w' ? -1 : 1;
+        sc.tween(500, (e, t) => { s.ox = Math.sin(t * 50) * 2 * (1 - t); })
+          .then(() => sc.tween(650, e => { s.rot = dir * 1.35 * e; }, 'outBounce'))
+          .then(() => { v.finishScene(sc); v.fallen = ksq; this.busy = false; v.requestRender(); });
+      }
+      const vsAI = this.players.w !== this.players.b;
+      let snd = 'win';
+      if (vsAI && st.result !== '1/2-1/2') {
+        const human = this.players.w === 'human' ? 'w' : 'b';
+        const humanWon = (st.result === '1-0') === (human === 'w');
+        snd = humanWon ? 'win' : 'lose';
+      } else if (st.result === '1/2-1/2') snd = 'success';
+      setTimeout(() => LC.Sound.play(snd), 300);
+      this.showBanner(st);
+      if (this.mode === 'play' && this.game.ply > 0 && !this.saved) this.saveToDB(true);
+    }
+
+    showBanner(st) {
+      const b = $('#banner');
+      b.innerHTML = '';
+      const title = st.reason === 'checkmate' ? 'Мат! ' + RESULT_TEXT[st.result] : RESULT_TEXT[st.result];
+      b.appendChild(el('div', { class: 'banner-title' }, title));
+      b.appendChild(el('div', { class: 'banner-sub' }, st.reason === 'checkmate' ? 'Король повержен' : (LC.REASONS[st.reason] || '')));
+      b.appendChild(el('div', { class: 'btn-row center' },
+        el('button', { class: 'btn primary', onclick: () => { this.hideBanner(); $('#btnNewGame').click(); } }, 'Новая партия'),
+        el('button', { class: 'btn', onclick: () => this.hideBanner() }, 'Закрыть')));
+      setTimeout(() => b.classList.remove('hidden'), st.reason === 'checkmate' ? 1100 : 200);
+    }
+    hideBanner() { $('#banner').classList.add('hidden'); }
+
+    async saveToDB(auto) {
+      const rec = recordFromGame(this.game, this.mode === 'play' ? 'played' : 'import');
+      try {
+        if (this.dbId) { rec.id = this.dbId; await LC.GameStore.put(rec); }
+        else this.dbId = await LC.GameStore.add(rec);
+        this.saved = true;
+        toast(auto ? 'Партия сохранена в базу' : 'Сохранено в базу', 'ok');
+        if (LC.Panels && LC.Panels.db) LC.Panels.db.load();
+      } catch (e) {
+        toast('Не удалось сохранить: ' + e.message, 'err');
+      }
+      this.refresh();
+    }
+
+    /* ---------------------------- Тренировка ---------------------------- */
+    startTraining(familyId, color, lineIdx) {
+      const fam = LC.Book.family(familyId);
+      if (!fam) return;
+      this.stopAll();
+      this.mode = 'train';
+      this.study = null;
+      this.trainer = new LC.Trainer(fam, color, lineIdx);
+      this.trainSpec = { familyId, color, lineIdx };
+      this.trainResult = null;
+      this.dbId = null; this.saved = true; this.ended = false;
+      this.game.reset();
+      this.game.headers = { Event: 'Тренировка: ' + fam.name, White: color === 'w' ? 'Вы' : 'Теория', Black: color === 'b' ? 'Вы' : 'Теория' };
+      this.players = { w: color === 'w' ? 'human' : 'book', b: color === 'b' ? 'human' : 'book' };
+      this.view.flipped = color === 'b';
+      this.ply = 0;
+      this.showPly();
+      if (!this.trainer.lines.length) { this.trainMsg = 'В этом дебюте нет линий для тренировки.'; this.refresh(); return; }
+      this.trainMsg = color === 'w' ? 'Ваш ход.' : 'Соперник начинает…';
+      this.refresh();
+      this.trainStep();
+    }
+
+    restartTraining() { const s = this.trainSpec; if (s) this.startTraining(s.familyId, s.color, s.lineIdx); }
+
+    async trainStep() {
+      const tr = this.trainer, tok = this.token;
+      if (!tr) return;
+      const path = this.game.sans();
+      if (tr.isComplete(path)) return this.trainComplete();
+      if (!tr.userTurn(path)) {
+        const san = tr.opponentMove(path);
+        if (!san) return this.trainComplete();
+        this.trainMsg = 'Ход соперника…';
+        this.refresh();
+        await sleep(300);
+        if (tok !== this.token) return;
+        const m = this.game.pos.moveFromSan(san);
+        if (!m) return this.trainComplete();
+        await this.playMove(m, { speed: 1.4 });
+        if (tok !== this.token) return;
+        return this.trainStep();
+      }
+      const n = tr.expected(path).length;
+      this.trainMsg = 'Ваш ход' + (n > 1 ? ` — по теории здесь ${n} продолжения, подойдёт любое.` : '.');
+      this.refresh();
+    }
+
+    async trainUserMove(m) {
+      const tr = this.trainer;
+      if (!tr || tr.done) return;
+      const path = this.game.sans();
+      const san = this.game.pos.san(m, this.game.pos.legalMoves());
+      const res = tr.check(path, san);
+      if (!res.ok) {
+        LC.Sound.play('error');
+        const v = this.view;
+        v.marks.set(m.from, 'bad'); v.marks.set(m.to, 'bad');
+        v.requestRender();
+        setTimeout(() => { v.marks.delete(m.from); v.marks.delete(m.to); v.requestRender(); }, 650);
+        this.trainMsg = `${san} — не по теории. Ошибок: ${tr.mistakes}.` + (tr.mistakes >= 2 ? ' Смотрите подсказку на доске.' : '');
+        if (tr.mistakes >= 2) this.showTrainArrow(tr.target && tr.target.sans[path.length] || res.expected[0]);
+        this.refresh();
+        return;
+      }
+      this.view.arrows = [];
+      await this.playMove(m);
+      this.trainStep();
+    }
+
+    trainHint() {
+      const tr = this.trainer;
+      if (!tr || tr.done) return;
+      const path = this.game.sans();
+      if (!tr.userTurn(path)) return;
+      const san = tr.hint(path);
+      this.showTrainArrow(san);
+      this.trainMsg = 'Подсказка: ' + san;
+      this.refresh();
+    }
+
+    showTrainArrow(san) {
+      const m = san && this.game.pos.moveFromSan(san);
+      if (!m) return;
+      this.view.arrows = [{ from: m.from, to: m.to }];
+      this.view.requestRender();
+    }
+
+    trainComplete() {
+      const tr = this.trainer;
+      if (!tr || tr.done) return;
+      const res = tr.complete(this.game.sans());
+      this.trainResult = res;
+      LC.Sound.play(res.clean ? 'success' : 'click');
+      const name = res.line ? `«${res.line.name}»` : '';
+      this.trainMsg = res.clean ? `Линия ${name} пройдена без ошибок!` : `Линия ${name} пройдена. Ошибок: ${res.mistakes}, подсказок: ${res.hints}.`;
+      if (res.line && res.line.note && this.game.ply) this.game.history[this.game.ply - 1].comment = res.line.note;
+      this.refresh();
+    }
+
+    studyLine(familyId, idx) {
+      const fam = LC.Book.family(familyId);
+      const line = fam && fam.lines.find(l => l.idx === idx);
+      if (!line) return;
+      const g = new LC.Game();
+      line.sans.forEach(s => g.move(s));
+      g.headers = { Event: fam.name + ': ' + line.name, White: '', Black: '' };
+      g.startComment = fam.idea || '';
+      if (line.defPly > 0 && line.defPly < line.sans.length) g.history[line.defPly - 1].comment = 'Позиция варианта «' + line.name + '».';
+      if (g.ply) g.history[g.ply - 1].comment = (g.history[g.ply - 1].comment ? g.history[g.ply - 1].comment + ' ' : '') + (line.note || '');
+      this.loadGame(g, { study: { fam, line }, flipped: fam.side === 'b' });
+    }
+
+    /* ------------------------------ Демо ------------------------------ */
+    async demoCapture(at, vt, color) {
+      if (this.busy || this.thinking) return;
+      color = color || 'w';
+      this.stopAutoplay();
+      const v = this.view;
+      const saved = { board: new Int8Array(v.board), lm: v.lastMove, chk: v.checkSq, fallen: v.fallen, arrows: v.arrows };
+      const pairs = { p: ['e4', 'd5'], n: ['f3', 'e5'], b: ['b3', 'f7'], r: ['a5', 'e5'], q: ['d1', 'h5'], k: ['e4', 'f5'] };
+      let [f, t] = pairs[at];
+      const W = color === 'w';
+      if (!W) { f = f[0] + (9 - +f[1]); t = t[0] + (9 - +t[1]); }
+      const from = LC.sqIndex(f), to = LC.sqIndex(t);
+      const b = new Int8Array(128);
+      b[from] = (W ? LC.WHITE : LC.BLACK) | LC.CH_TYPE[at];
+      b[to] = (W ? LC.BLACK : LC.WHITE) | LC.CH_TYPE[vt];
+      this.busy = true;
+      v.clearSelection();
+      v.lastMove = null; v.checkSq = -1; v.fallen = -1; v.arrows = []; v.marks.clear();
+      v.setBoard(b);
+      await sleep(250);
+      await LC.Anim.playMove(v, { from, to, piece: b[from], captured: b[to], flags: LC.FLAGS.CAPTURE, promo: 0 }, { captures: true, speed: this.S.get('animSpeed') });
+      await sleep(500);
+      v.setBoard(saved.board);
+      v.lastMove = saved.lm; v.checkSq = saved.chk; v.fallen = saved.fallen; v.arrows = saved.arrows;
+      this.busy = false;
+      v.requestRender();
+    }
+
+    /* --------------------------- Отображение --------------------------- */
+    refresh() {
+      if (!this.view) return;
+      this.renderMoves();
+      this.renderStatus();
+      this.renderBars();
+      this.renderButtons();
+      this.listeners.forEach(fn => { try { fn(this); } catch (e) { console.error(e); } });
+    }
+
+    renderMoves() {
+      const box = $('#moveList');
+      if (!box) return;
+      box.innerHTML = '';
+      const g = this.game;
+      const start = new LC.Position(g.startFen);
+      let num = start.full, white = start.turn === LC.WHITE;
+      if (!white && g.history.length) { box.appendChild(el('div', { class: 'mv-num' }, num + '.')); box.appendChild(el('div', { class: 'mv empty' }, '…')); }
+      g.history.forEach((e, i) => {
+        if (white) box.appendChild(el('div', { class: 'mv-num' }, num + '.'));
+        const cell = el('div', { class: 'mv' + (i + 1 === this.ply ? ' active' : '') + (e.comment ? ' has-comment' : ''), 'data-ply': i + 1, onclick: () => this.goto(i + 1, false) }, e.san);
+        box.appendChild(cell);
+        if (!white) num++;
+        white = !white;
+      });
+      const st = g.status();
+      if (st.over && g.ply) box.appendChild(el('div', { class: 'mv-result' }, st.result));
+      if (!g.ply) box.appendChild(el('div', { class: 'mv-empty' }, 'Ходов пока нет'));
+      const act = $('.mv.active', box);
+      if (act) {
+        const top = act.offsetTop - box.offsetTop;
+        if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 30) box.scrollTop = top - box.clientHeight / 2;
+      } else if (this.ply === g.ply) box.scrollTop = box.scrollHeight;
+
+      const com = $('#moveComment');
+      const text = this.ply === 0 ? g.startComment : (g.history[this.ply - 1] && g.history[this.ply - 1].comment);
+      com.textContent = text || '';
+      com.classList.toggle('hidden', !text);
+    }
+
+    renderStatus() {
+      const g = this.game, line = $('#statusLine'), head = $('#gameHead');
+      let text = '';
+      const st = g.status(this.ply);
+      if (this.thinking) text = 'Компьютер думает…';
+      else if (this.mode === 'train') text = this.trainMsg;
+      else if (st.over && this.ply === g.ply) text = RESULT_TEXT[st.result] + (LC.REASONS[st.reason] ? ' — ' + LC.REASONS[st.reason] : '');
+      else {
+        text = (st.turn === 'w' ? 'Ход белых' : 'Ход чёрных') + (st.check ? ' — шах!' : '');
+        if (!this.isLive()) text = `Просмотр: полуход ${this.ply} из ${g.ply}. ` + text;
+      }
+      line.textContent = text;
+      line.className = 'statusline' + (st.check && !st.over ? ' check' : '') + (this.thinking ? ' thinking' : '');
+
+      const op = LC.Book.nameAt(g, this.ply);
+      const h = g.headers;
+      head.innerHTML = '';
+      const modeName = { play: this.players.w !== this.players.b ? 'Против компьютера' : 'Два игрока', view: this.study ? 'Изучение дебюта' : 'Просмотр партии', train: 'Тренировка дебюта' }[this.mode];
+      head.appendChild(el('div', { class: 'gh-mode' }, modeName));
+      if (h.Event && this.mode !== 'play') head.appendChild(el('div', { class: 'gh-title' }, h.Event));
+      if (this.mode === 'view' && !this.study) {
+        const meta = [h.Site, h.Date && h.Date.replace(/\.\?\?/g, '')].filter(x => x && x !== '?').join(' · ');
+        head.appendChild(el('div', { class: 'gh-players' }, `${h.White || '?'} — ${h.Black || '?'}`, el('span', { class: 'badge' }, LC.PGN.resultOf(g))));
+        if (meta) head.appendChild(el('div', { class: 'muted small' }, meta));
+      }
+      if (this.mode !== 'train' || (this.trainer && this.trainer.done)) {
+        head.appendChild(el('div', { class: 'gh-opening' }, op ? '📖 ' + op.name : (g.ply ? '' : 'Начальная позиция')));
+      }
+    }
+
+    renderBars() {
+      const g = this.game;
+      const pos = g.positionAt(this.ply);
+      const counts = { w: { p: 0, n: 0, b: 0, r: 0, q: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0 } };
+      for (let sq = 0; sq < 120; sq++) {
+        if (sq & 0x88) { sq += 7; continue; }
+        const info = LC.pieceInfo(pos.board[sq]);
+        if (info && info.type !== 'k') counts[info.color][info.type]++;
+      }
+      const mat = c => Object.keys(VALUES).reduce((s, t) => s + VALUES[t] * counts[c][t], 0);
+      const diff = mat('w') - mat('b');
+      const standard = g.startFen === LC.START_FEN;
+      const fill = (bar, color) => {
+        const name = color === 'w' ? (g.headers.White || 'Белые') : (g.headers.Black || 'Чёрные');
+        bar.innerHTML = '';
+        bar.appendChild(el('span', { class: 'pdot ' + color }));
+        bar.appendChild(el('span', { class: 'pname' }, name || (color === 'w' ? 'Белые' : 'Чёрные')));
+        const caps = el('span', { class: 'pcaps' });
+        if (standard) {
+          const opp = color === 'w' ? 'b' : 'w';
+          ['q', 'r', 'b', 'n', 'p'].forEach(t => {
+            const lost = Math.max(0, START_COUNT[t] - counts[opp][t]);
+            for (let i = 0; i < lost; i++) caps.appendChild(pieceIcon(t, opp, 18));
+          });
+        }
+        bar.appendChild(caps);
+        const d = color === 'w' ? diff : -diff;
+        if (d > 0) bar.appendChild(el('span', { class: 'pdiff' }, '+' + d));
+        const turn = pos.turnColor() === color && !g.status(this.ply).over;
+        bar.classList.toggle('turn', turn);
+        if (this.thinking && turn) bar.appendChild(el('span', { class: 'pthink' }, 'думает…'));
+      };
+      const topColor = this.view.flipped ? 'w' : 'b';
+      fill($('#barTop'), topColor);
+      fill($('#barBottom'), topColor === 'w' ? 'b' : 'w');
+    }
+
+    renderButtons() {
+      const play = this.mode === 'play', view = this.mode === 'view', train = this.mode === 'train';
+      const show = (id, on) => { const e = $(id); if (e) e.classList.toggle('hidden', !on); };
+      show('#btnUndo', play); show('#btnResign', play); show('#btnDraw', play);
+      show('#btnHint', play || train);
+      show('#btnPlayFrom', view || (train && this.trainer && this.trainer.done));
+      show('#btnSave', play || (view && !this.study));
+      const dis = (id, d) => { const e = $(id); if (e) e.disabled = d; };
+      dis('#btnUndo', !this.game.ply || this.busy);
+      dis('#btnResign', this.ended || !this.game.ply);
+      dis('#btnDraw', this.ended || !this.game.ply);
+      dis('#btnSave', this.saved && !!this.dbId);
+      $('#btnAutoplay').textContent = this.autoplayOn ? '⏸ Пауза' : '▶ Авто';
+    }
+
+    /* ------------------------------ Кнопки ------------------------------ */
+    bindUI() {
+      $$('.navbar [data-nav]').forEach(b => b.addEventListener('click', () => {
+        const a = b.dataset.nav;
+        if (a !== 'play') this.stopAutoplay();
+        if (a === 'start') this.goto(0, false);
+        if (a === 'prev') this.goto(this.ply - 1, false);
+        if (a === 'next') this.goto(this.ply + 1, true);
+        if (a === 'end') this.goto(this.game.ply, false);
+        if (a === 'play') this.toggleAutoplay();
+      }));
+      document.addEventListener('keydown', e => {
+        if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || !$('#modal').classList.contains('hidden')) return;
+        if (e.key === 'ArrowLeft') { this.stopAutoplay(); this.goto(this.ply - 1, false); }
+        else if (e.key === 'ArrowRight') { this.stopAutoplay(); this.goto(this.ply + 1, true); }
+        else if (e.key === 'Home') this.goto(0, false);
+        else if (e.key === 'End') this.goto(this.game.ply, false);
+        else if (e.key === 'f' || e.key === 'а') this.flip();
+        else if (e.key === ' ' && this.view.isAnimating()) { e.preventDefault(); this.view.fastForward(); }
+        else return;
+        e.preventDefault();
+      });
+      $('#btnFlip').addEventListener('click', () => this.flip());
+      $('#btnSound').addEventListener('click', () => {
+        this.S.set('sound', !this.S.get('sound'));
+        this.applySettings();
+        if (LC.Panels) LC.Panels.settings.render();
+      });
+      $('#btnUndo').addEventListener('click', () => this.undo());
+      $('#btnResign').addEventListener('click', async () => {
+        if (await LC.UI.confirmBox('Сдаться?', 'Партия будет записана как поражение.', 'Сдаться')) this.resign();
+      });
+      $('#btnDraw').addEventListener('click', () => this.offerDraw());
+      $('#btnHint').addEventListener('click', () => this.hint());
+      $('#btnSave').addEventListener('click', () => this.saveToDB(false));
+      $('#btnCopyPgn').addEventListener('click', () => this.showPGN());
+      $('#btnPlayFrom').addEventListener('click', () => this.askPlayFrom());
+      document.addEventListener('pointerdown', () => LC.Sound.unlock(), { once: true });
+    }
+
+    flip() {
+      this.view.flipped = !this.view.flipped;
+      this.view.requestRender();
+      this.renderBars();
+    }
+
+    async showPGN() {
+      const pgn = LC.PGN.write(this.game);
+      const fen = this.game.fenAt(this.ply);
+      const body = el('div', null,
+        el('label', { class: 'lbl' }, 'PGN партии'),
+        el('textarea', { class: 'code', rows: 10, readonly: true }, pgn),
+        el('label', { class: 'lbl' }, 'FEN текущей позиции'),
+        el('input', { class: 'code', value: fen, readonly: true }));
+      const r = await modal({ title: 'Запись партии', body, actions: [{ label: 'Скопировать PGN', value: 'pgn' }, { label: 'Скачать .pgn', value: 'file' }, { label: 'Закрыть', value: null, primary: true }] });
+      if (r === 'pgn') { try { await navigator.clipboard.writeText(pgn); toast('PGN скопирован', 'ok'); } catch (e) { toast('Не удалось скопировать', 'err'); } }
+      if (r === 'file') LC.UI.download('partiya.pgn', pgn, 'application/x-chess-pgn');
+    }
+
+    async askPlayFrom() {
+      const turn = this.game.positionAt(this.ply).turnColor();
+      const r = await modal({
+        title: 'Играть с этой позиции',
+        body: el('p', null, 'Партия продолжится с текущего хода. Последующие ходы будут отброшены (в базе партия не изменится).'),
+        actions: [
+          { label: 'Против компьютера', value: 'ai', primary: true },
+          { label: 'Два игрока', value: 'human' },
+          { label: 'Отмена', value: null }
+        ]
+      });
+      if (!r) return;
+      if (this.mode === 'view') this.game = LC.PGN.toGame(LC.PGN.parse(LC.PGN.write(this.game))[0]);
+      this.playFromHere(r, turn);
+    }
+  }
+
+  LC.App = App;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,575 @@
+/* ==========================================================================
+ *  Фракция «Орки» — степные кланы (зелёная кожа, кожа и железо, красные стяги).
+ *    Пешка  — рубака: рык и удар топором сверху — жертва раскалывается надвое
+ *    Конь   — волчий всадник: прыжок, волк треплет жертву и отшвыривает
+ *    Слон   — шаман: грозовая туча и молнии, жертва осыпается пеплом
+ *    Ладья  — боевая башня: катапульта мечет горящий валун
+ *    Ферзь  — чернокнижница: огненный череп, жертва плавится в лужу
+ *    Король — вождь: вихрь с двуручным топором
+ * ========================================================================== */
+(function (root) {
+  'use strict';
+  const LC = root.LC, K = LC.Fantasy;
+  const { sh, paint, stroke, glow, part: P, W, PI, OUT } = K;
+
+  const SKIN = '#5f9a3c', SKIN_D = '#3e6a26', LEATHER = '#5e3d24', LEATHER_L = '#7a5233', IRON = '#6b6870', IRON_D = '#47444c';
+  const RED = '#b0281e', BONE = '#e9dcc0', FUR = '#7a6046', FUR_L = '#a08668', HAIR = '#1e1a18', WOOD = '#7a5530', TUSK = '#f6efd8';
+  const FEL = '#7dff4a';
+  const AXE = { haft: WOOD, blade: '#a9aeb3', wrap: LEATHER };
+  const AXE2 = { haft: '#5a3c22', blade: '#b0b5bb', double: true, spike: true, size: 1.1, wrap: RED };
+
+  /* ------------------------------ Рисунки ------------------------------ */
+  function orcHead(c, x, y, r, o) {
+    o = o || {};
+    paint(c, SKIN, q => {
+      sh.poly(q, [x - r * 0.8, y - r * 0.15, x - r * 1.6, y - r * 0.6, x - r * 0.85, y + r * 0.3]);
+      sh.poly(q, [x + r * 0.8, y - r * 0.15, x + r * 1.6, y - r * 0.6, x + r * 0.85, y + r * 0.3]);
+    }, { lw: 0.016 });
+    paint(c, SKIN, q => {
+      q.moveTo(x - r, y - r * 0.2); q.quadraticCurveTo(x - r, y - r * 1.05, x, y - r * 1.05);
+      q.quadraticCurveTo(x + r, y - r * 1.05, x + r, y - r * 0.2);
+      q.lineTo(x + r * 1.05, y + r * 0.55); q.quadraticCurveTo(x, y + r * 1.2, x - r * 1.05, y + r * 0.55); q.closePath();
+    });
+    stroke(c, SKIN_D, r * 0.2, q => { sh.line(q, [x - r * 0.72, y - r * 0.38, x - r * 0.12, y - r * 0.12]); sh.line(q, [x + r * 0.72, y - r * 0.38, x + r * 0.12, y - r * 0.12]); });
+    if (o.glow) P.glowEyes(c, x, y + r * 0.02, r * 0.4, r * 0.13, o.glow);
+    else P.eyes(c, x, y + r * 0.02, r * 0.4, r * 0.13, o.eye || '#ffcc33');
+    stroke(c, OUT, r * 0.12, q => { q.moveTo(x - r * 0.4, y + r * 0.62); q.quadraticCurveTo(x, y + r * 0.5, x + r * 0.4, y + r * 0.62); });
+    const tk = o.tusks === undefined ? 1 : o.tusks;
+    if (tk) paint(c, TUSK, q => {
+      sh.poly(q, [x - r * 0.48, y + r * 0.66, x - r * 0.4, y + r * (0.66 - 0.48 * tk), x - r * 0.26, y + r * 0.64]);
+      sh.poly(q, [x + r * 0.48, y + r * 0.66, x + r * 0.4, y + r * (0.66 - 0.48 * tk), x + r * 0.26, y + r * 0.64]);
+    }, { lw: 0.01 });
+  }
+
+  function grunt(c, o) {
+    P.legs(c, LEATHER, FUR, { w: 0.065 });
+    paint(c, RED, q => sh.poly(q, [-0.075, 0.1, 0.075, 0.1, 0.065, 0.29, 0, 0.255, -0.065, 0.29]));
+    paint(c, SKIN, q => sh.torso(q, 0.17, 0.11, -0.07, 0.13));
+    stroke(c, SKIN_D, 0.012, q => { q.moveTo(-0.1, -0.01); q.quadraticCurveTo(-0.05, 0.03, 0, 0.0); q.quadraticCurveTo(0.05, 0.03, 0.1, -0.01); sh.line(q, [0, 0.0, 0, 0.09]); });
+    paint(c, LEATHER, q => sh.poly(q, [-0.16, -0.065, -0.115, -0.075, 0.125, 0.115, 0.08, 0.125]), { lw: 0.014 });
+    P.belt(c, LEATHER_L, 0.115, 0.115, IRON);
+    if (!o.bare) { c.save(); c.translate(-0.21, 0.08); c.rotate(-0.15); W.axe(c, 0.4, AXE); c.restore(); }
+    P.arm(c, SKIN, -0.16, -0.04, -0.21, 0.075, 0.068);
+    P.hand(c, SKIN, -0.21, 0.08, 0.035);
+    P.arm(c, SKIN, 0.16, -0.04, 0.2, 0.08, 0.068);
+    paint(c, LEATHER, q => sh.rrect(q, 0.17, 0.02, 0.235, 0.07, 0.01), { lw: 0.012 });
+    P.hand(c, SKIN, 0.2, 0.09, 0.035);
+    P.pauldron(c, IRON, 0.16, -0.07, 0.072, 3, BONE);
+    orcHead(c, 0, -0.15, 0.085);
+    paint(c, HAIR, q => { q.moveTo(-0.03, -0.228); q.quadraticCurveTo(-0.01, -0.34, 0.07, -0.35); q.quadraticCurveTo(0.035, -0.3, 0.035, -0.228); q.closePath(); }, { lw: 0.014 });
+  }
+
+  function wolfRider(c, o) {
+    const WOLF = '#6d6672', WOLF_L = '#aaa2aa';
+    // всадник
+    paint(c, LEATHER, q => sh.torso(q, 0.1, 0.08, -0.19, 0.08, 0.14));
+    paint(c, IRON_D, q => sh.poly(q, [0.08, -0.18, 0.2, -0.18, 0.19, -0.05, 0.09, -0.05]), { lw: 0.014 });
+    P.pauldron(c, IRON, 0.06, -0.2, 0.05, 2, BONE);
+    if (!o.bare) { c.save(); c.translate(0.28, 0.02); c.rotate(0.3); W.axe(c, 0.36, AXE); c.restore(); }
+    P.arm(c, SKIN, 0.21, -0.15, 0.28, 0.01, 0.05);
+    P.hand(c, SKIN, 0.28, 0.02, 0.03);
+    orcHead(c, 0.145, -0.265, 0.068);
+    paint(c, HAIR, q => { q.moveTo(0.12, -0.33); q.quadraticCurveTo(0.16, -0.4, 0.23, -0.39); q.quadraticCurveTo(0.19, -0.36, 0.17, -0.33); q.closePath(); }, { lw: 0.012 });
+    // волк
+    paint(c, WOLF, q => sh.ell(q, 0.13, 0.2, 0.2, 0.12));
+    paint(c, WOLF, q => { sh.rrect(q, -0.13, 0.22, -0.075, 0.34, 0.02); sh.rrect(q, -0.045, 0.22, 0.01, 0.34, 0.02); sh.rrect(q, 0.21, 0.22, 0.265, 0.34, 0.02); });
+    paint(c, '#3e3a42', q => { sh.ell(q, -0.1, 0.338, 0.038, 0.016); sh.ell(q, -0.017, 0.338, 0.038, 0.016); sh.ell(q, 0.238, 0.338, 0.038, 0.016); }, { lw: 0.01 });
+    paint(c, RED, q => { q.moveTo(0.0, 0.1); q.quadraticCurveTo(0.17, 0.05, 0.32, 0.12); q.lineTo(0.3, 0.27); q.lineTo(0.26, 0.23); q.lineTo(0.22, 0.28); q.lineTo(0.17, 0.23); q.lineTo(0.12, 0.28); q.lineTo(0.08, 0.23); q.lineTo(0.04, 0.27); q.closePath(); });
+    paint(c, WOLF, q => {
+      q.moveTo(0.13, 0.3);
+      q.bezierCurveTo(0.17, 0.08, 0.12, -0.13, -0.02, -0.2);
+      q.lineTo(0.0, -0.33); q.lineTo(-0.07, -0.215);
+      q.quadraticCurveTo(-0.11, -0.22, -0.16, -0.17);
+      q.lineTo(-0.33, -0.1); q.quadraticCurveTo(-0.36, -0.085, -0.335, -0.06);
+      q.lineTo(-0.17, -0.05); q.lineTo(-0.3, 0.0); q.quadraticCurveTo(-0.3, 0.035, -0.26, 0.035);
+      q.lineTo(-0.12, 0.04);
+      q.bezierCurveTo(-0.15, 0.12, -0.19, 0.22, -0.17, 0.3);
+      q.closePath();
+    });
+    paint(c, '#5a1414', q => sh.poly(q, [-0.325, -0.058, -0.17, -0.05, -0.29, -0.004]), { lw: 0.01 });
+    paint(c, '#ffffff', q => { [-0.3, -0.26, -0.22].forEach(x => sh.poly(q, [x, -0.058, x + 0.018, -0.056, x + 0.009, -0.03])); [-0.27, -0.23].forEach(x => sh.poly(q, [x, -0.012, x + 0.018, -0.02, x + 0.012, -0.042])); }, { lw: 0.006 });
+    paint(c, WOLF_L, q => { sh.poly(q, [-0.12, 0.04, -0.17, 0.13, -0.11, 0.11, -0.15, 0.21, -0.08, 0.18, -0.11, 0.28, -0.03, 0.22, -0.02, 0.1]); }, { lw: 0.012 });
+    paint(c, WOLF_L, q => sh.poly(q, [-0.005, -0.21, 0.0, -0.3, -0.05, -0.22]), { line: false });
+    c.fillStyle = '#111'; c.beginPath(); sh.circle(c, -0.345, -0.085, 0.019); c.fill();
+    stroke(c, OUT, 0.016, q => sh.line(q, [-0.18, -0.175, -0.11, -0.15]));
+    P.eyes(c, -0.125, -0.138, 0, 0.014, '#ffcc22');
+    P.hand(c, SKIN, 0.05, -0.04, 0.026);
+    stroke(c, LEATHER_L, 0.012, q => sh.line(q, [0.05, -0.04, -0.12, -0.08]));
+  }
+
+  function shaman(c, o) {
+    // посох с черепом барана и перьями
+    c.save(); c.translate(-0.21, 0.33); W.staff(c, 0.6, { wood: '#6b4a2a', bend: -0.02 }); c.restore();
+    K.horn(c, -0.235, -0.3, -1, 0.6, BONE); K.horn(c, -0.185, -0.3, 1, 0.6, BONE);
+    c.save(); c.translate(-0.21, -0.3); K.skull(c, 0.045); c.restore();
+    paint(c, RED, q => { sh.poly(q, [-0.25, -0.26, -0.27, -0.15, -0.245, -0.16]); }, { lw: 0.01 });
+    paint(c, '#f0ead8', q => { sh.poly(q, [-0.17, -0.26, -0.15, -0.16, -0.175, -0.17]); }, { lw: 0.01 });
+    // одеяние из шкур
+    paint(c, '#7a5536', q => sh.robe(q, 0.13, 0.24, -0.07, 0.35));
+    stroke(c, FUR_L, 0.028, q => { q.moveTo(-0.22, 0.32); for (let x = -0.18; x <= 0.24; x += 0.045) q.lineTo(x, x % 0.09 < 0.04 ? 0.3 : 0.345); });
+    paint(c, LEATHER, q => sh.poly(q, [-0.05, -0.06, 0.05, -0.06, 0.06, 0.33, -0.06, 0.33]), { lw: 0.014 });
+    paint(c, '#c94a2a', q => { for (let y = 0.02; y < 0.3; y += 0.07) sh.poly(q, [-0.035, y, 0.035, y, 0, y + 0.04]); }, { lw: 0.008 });
+    P.arm(c, '#7a5536', -0.12, -0.04, -0.205, 0.05, 0.058);
+    P.hand(c, SKIN, -0.21, 0.055, 0.032);
+    P.arm(c, '#7a5536', 0.12, -0.04, 0.16, 0.08, 0.058);
+    P.hand(c, SKIN, 0.165, 0.09, 0.032);
+    glow(c, 0.17, 0.05, 0.06, '#8fd8ff', 0.8);
+    // меховая накидка
+    paint(c, '#8a8590', q => { q.moveTo(-0.17, -0.02); q.quadraticCurveTo(-0.17, -0.1, 0, -0.1); q.quadraticCurveTo(0.17, -0.1, 0.17, -0.02); q.lineTo(0.12, 0.0); q.lineTo(0.08, -0.03); q.lineTo(0.03, 0.0); q.lineTo(-0.02, -0.03); q.lineTo(-0.07, 0.0); q.lineTo(-0.12, -0.03); q.closePath(); });
+    paint(c, BONE, q => { for (let i = -3; i <= 3; i++) sh.poly(q, [i * 0.03 - 0.008, -0.045 + Math.abs(i) * 0.008, i * 0.03 + 0.008, -0.045 + Math.abs(i) * 0.008, i * 0.03, -0.012 + Math.abs(i) * 0.008]); }, { lw: 0.006 });
+    orcHead(c, 0, -0.15, 0.078, { tusks: 0.8 });
+    paint(c, '#e8e4dc', q => { q.moveTo(-0.05, -0.1); q.quadraticCurveTo(-0.04, -0.01, -0.012, 0.03); q.lineTo(0.012, 0.03); q.quadraticCurveTo(0.04, -0.01, 0.05, -0.1); q.quadraticCurveTo(0, -0.085, -0.05, -0.1); q.closePath(); }, { lw: 0.012 });
+    // капюшон из волчьей шкуры
+    paint(c, '#8a8590', q => {
+      q.moveTo(-0.095, -0.16); q.quadraticCurveTo(-0.1, -0.26, -0.06, -0.27); q.lineTo(-0.07, -0.34); q.lineTo(-0.02, -0.285);
+      q.lineTo(0.02, -0.285); q.lineTo(0.07, -0.34); q.lineTo(0.06, -0.27); q.quadraticCurveTo(0.1, -0.26, 0.095, -0.16);
+      q.quadraticCurveTo(0.06, -0.21, 0, -0.215); q.quadraticCurveTo(-0.06, -0.21, -0.095, -0.16); q.closePath();
+    });
+    paint(c, '#55505a', q => sh.poly(q, [-0.05, -0.21, 0.05, -0.21, 0.0, -0.175]), { lw: 0.01 });
+  }
+
+  function orcTower(c, o) {
+    const body = q => { q.moveTo(-0.2, 0.335); q.lineTo(-0.15, -0.12); q.lineTo(0.15, -0.12); q.lineTo(0.2, 0.335); q.quadraticCurveTo(0, 0.37, -0.2, 0.335); q.closePath(); };
+    paint(c, WOOD, body);
+    c.save(); c.beginPath(); body(c); c.clip();
+    stroke(c, 'rgba(30,18,8,0.45)', 0.008, q => { for (let x = -0.18; x < 0.2; x += 0.05) sh.line(q, [x * 1.05, 0.36, x * 0.8, -0.13]); });
+    c.restore();
+    paint(c, '#c2a06a', q => { sh.rect(q, -0.175, -0.01, 0.175, 0.02); sh.rect(q, -0.19, 0.2, 0.19, 0.23); }, { lw: 0.012 });
+    paint(c, '#2a1a10', q => { q.moveTo(-0.06, 0.345); q.lineTo(-0.06, 0.26); q.lineTo(0, 0.22); q.lineTo(0.06, 0.26); q.lineTo(0.06, 0.345); q.closePath(); });
+    paint(c, RED, q => sh.poly(q, [-0.07, -0.1, 0.07, -0.1, 0.075, 0.16, 0.04, 0.12, 0.0, 0.17, -0.04, 0.12, -0.075, 0.16]));
+    paint(c, '#1a1210', q => { sh.poly(q, [-0.04, -0.04, -0.015, 0.08, -0.025, -0.04]); sh.poly(q, [0.0, -0.05, 0.012, 0.09, 0.012, -0.05]); sh.poly(q, [0.035, -0.04, 0.04, 0.08, 0.05, -0.04]); }, { line: false });
+    // настил и колья
+    paint(c, BONE, q => {
+      [-0.2, -0.12, -0.04, 0.04, 0.12, 0.2].forEach((x, i) => {
+        const lean = x * 0.55;
+        sh.poly(q, [x - 0.02, -0.19, x + lean, -0.33 - (i % 2) * 0.03, x + 0.02, -0.19]);
+      });
+    }, { lw: 0.013 });
+    paint(c, '#5e4126', q => sh.rect(q, -0.23, -0.21, 0.23, -0.115));
+    stroke(c, 'rgba(30,18,8,0.5)', 0.008, q => { for (let x = -0.2; x < 0.23; x += 0.06) sh.line(q, [x, -0.205, x, -0.12]); });
+    // шатёр из шкур и череп-навершие
+    paint(c, '#8a3a24', q => { q.moveTo(-0.17, -0.205); q.lineTo(-0.03, -0.39); q.lineTo(0.03, -0.39); q.lineTo(0.17, -0.205); q.closePath(); });
+    stroke(c, 'rgba(30,10,5,0.5)', 0.008, q => { sh.line(q, [-0.08, -0.21, -0.01, -0.38]); sh.line(q, [0.08, -0.21, 0.01, -0.38]); });
+    K.horn(c, -0.03, -0.4, -1, 0.55); K.horn(c, 0.03, -0.4, 1, 0.55);
+    c.save(); c.translate(0, -0.415); K.skull(c, 0.04); c.restore();
+  }
+
+  function warlock(c, o) {
+    const ROBE = '#3a2030', TRIM = '#9a2a20';
+    // посох с огненным черепом
+    c.save(); c.translate(-0.205, 0.33); W.staff(c, 0.6, { wood: '#3b2a24', bend: 0.02 }); c.restore();
+    glow(c, -0.205, -0.31, 0.12, FEL, 0.9);
+    paint(c, FEL, q => { q.moveTo(-0.25, -0.3); q.quadraticCurveTo(-0.26, -0.37, -0.215, -0.42); q.quadraticCurveTo(-0.22, -0.37, -0.195, -0.36); q.quadraticCurveTo(-0.185, -0.4, -0.16, -0.41); q.quadraticCurveTo(-0.15, -0.34, -0.16, -0.3); q.closePath(); }, { lw: 0.01, line: '#1d5a12' });
+    c.save(); c.translate(-0.205, -0.3); K.skull(c, 0.042, FEL); c.restore();
+    // волосы
+    paint(c, HAIR, q => { q.moveTo(-0.08, -0.2); q.quadraticCurveTo(-0.17, 0.0, -0.12, 0.12); q.lineTo(0.12, 0.12); q.quadraticCurveTo(0.17, 0.0, 0.08, -0.2); q.closePath(); });
+    paint(c, ROBE, q => sh.robe(q, 0.12, 0.25, -0.07, 0.35));
+    paint(c, TRIM, q => sh.poly(q, [-0.03, -0.06, 0.03, -0.06, 0.085, 0.345, -0.085, 0.345]), { lw: 0.016 });
+    paint(c, '#1d1218', q => sh.poly(q, [-0.012, -0.03, 0.012, -0.03, 0.03, 0.34, -0.03, 0.34]), { line: false });
+    P.belt(c, LEATHER, 0.07, 0.1, BONE);
+    c.save(); c.translate(0.0, 0.07); K.skull(c, 0.028); c.restore();
+    P.arm(c, ROBE, -0.11, -0.04, -0.2, 0.05, 0.05);
+    P.hand(c, SKIN, -0.205, 0.055, 0.03);
+    P.arm(c, ROBE, 0.11, -0.04, 0.19, -0.08, 0.05);
+    P.hand(c, SKIN, 0.195, -0.09, 0.03);
+    glow(c, 0.2, -0.14, 0.075, FEL, 0.9);
+    paint(c, '#d8ffc0', q => { q.moveTo(0.18, -0.11); q.quadraticCurveTo(0.17, -0.16, 0.2, -0.19); q.quadraticCurveTo(0.2, -0.15, 0.22, -0.14); q.quadraticCurveTo(0.225, -0.12, 0.21, -0.11); q.closePath(); }, { line: false });
+    P.pauldron(c, IRON_D, -0.12, -0.075, 0.055, 2, BONE);
+    P.pauldron(c, IRON_D, 0.12, -0.075, 0.055, 2, BONE);
+    orcHead(c, 0, -0.155, 0.075, { tusks: 0.55, glow: FEL });
+    // рогатый венец
+    K.horn(c, -0.055, -0.22, -1, 1.05); K.horn(c, 0.055, -0.22, 1, 1.05);
+    paint(c, IRON_D, q => { q.moveTo(-0.075, -0.2); q.quadraticCurveTo(0, -0.255, 0.075, -0.2); q.lineTo(0.07, -0.18); q.quadraticCurveTo(0, -0.23, -0.07, -0.18); q.closePath(); }, { lw: 0.012 });
+    paint(c, FEL, q => sh.poly(q, [0, -0.27, 0.018, -0.235, 0, -0.21, -0.018, -0.235]), { lw: 0.01 });
+  }
+
+  function chieftain(c, o) {
+    paint(c, '#77727c', q => sh.robe(q, 0.18, 0.3, -0.085, 0.35));
+    P.legs(c, LEATHER, FUR, { w: 0.068 });
+    paint(c, RED, q => sh.poly(q, [-0.08, 0.1, 0.08, 0.1, 0.07, 0.31, 0, 0.27, -0.07, 0.31]));
+    paint(c, IRON_D, q => sh.torso(q, 0.17, 0.13, -0.085, 0.14));
+    stroke(c, RED, 0.014, q => { sh.line(q, [-0.12, -0.04, 0, 0.03, 0.12, -0.04]); sh.line(q, [-0.1, 0.03, 0, 0.09, 0.1, 0.03]); });
+    P.belt(c, LEATHER_L, 0.13, 0.13);
+    c.save(); c.translate(0, 0.125); K.skull(c, 0.034); c.restore();
+    if (!o.bare) { c.save(); c.translate(-0.23, 0.1); c.rotate(-0.1); W.axe(c, 0.45, AXE2); c.restore(); }
+    P.arm(c, SKIN, -0.17, -0.05, -0.23, 0.095, 0.07);
+    paint(c, IRON, q => sh.rrect(q, -0.265, 0.02, -0.19, 0.07, 0.012), { lw: 0.012 });
+    P.hand(c, SKIN, -0.23, 0.1, 0.036);
+    P.arm(c, SKIN, 0.17, -0.05, 0.2, 0.1, 0.07);
+    paint(c, IRON, q => sh.rrect(q, 0.16, 0.03, 0.235, 0.08, 0.012), { lw: 0.012 });
+    P.hand(c, SKIN, 0.2, 0.105, 0.036);
+    P.pauldron(c, IRON, -0.18, -0.085, 0.085, 3, BONE);
+    P.pauldron(c, IRON, 0.18, -0.085, 0.085, 3, BONE);
+    orcHead(c, 0, -0.16, 0.09);
+    paint(c, HAIR, q => { q.moveTo(-0.04, -0.07); q.quadraticCurveTo(-0.03, 0.0, 0, 0.02); q.quadraticCurveTo(0.03, 0.0, 0.04, -0.07); q.closePath(); }, { lw: 0.012 });
+    // рогатый шлем-корона
+    K.horn(c, -0.08, -0.22, -1, 1.15); K.horn(c, 0.08, -0.22, 1, 1.15);
+    paint(c, IRON, q => { q.moveTo(-0.098, -0.18); q.quadraticCurveTo(-0.1, -0.27, 0, -0.275); q.quadraticCurveTo(0.1, -0.27, 0.098, -0.18); q.quadraticCurveTo(0, -0.2, -0.098, -0.18); q.closePath(); });
+    paint(c, BONE, q => { [-0.06, -0.02, 0.02, 0.06].forEach((x, i) => sh.poly(q, [x - 0.016, -0.265 + Math.abs(x) * 0.3, x, -0.33 + Math.abs(x) * 0.5 - (i === 1 || i === 2 ? 0.02 : 0), x + 0.016, -0.265 + Math.abs(x) * 0.3])); }, { lw: 0.011 });
+    paint(c, RED, q => sh.circle(q, 0, -0.215, 0.016), { lw: 0.01 });
+  }
+
+  function drawBoulder(c, r, fire) {
+    if (fire) glow(c, 0, 0, r * 2.3, '#ff8a2a', 0.85);
+    paint(c, '#7d756c', q => sh.poly(q, [-r, -0.2 * r, -0.6 * r, -0.85 * r, 0.2 * r, -r, 0.85 * r, -0.5 * r, r, 0.25 * r, 0.55 * r, 0.9 * r, -0.3 * r, r, -0.9 * r, 0.5 * r]), { lw: 0.012 });
+    stroke(c, 'rgba(30,25,20,0.55)', 0.008, q => { sh.line(q, [-0.4 * r, -0.5 * r, 0, 0, 0.5 * r, -0.2 * r]); sh.line(q, [0, 0, -0.1 * r, 0.6 * r]); });
+    if (fire) { glow(c, -0.2 * r, -0.3 * r, r * 0.9, '#ffd27a', 0.7); }
+  }
+
+  /* ------------------------- Анимации взятия ------------------------- */
+
+  // РУБАКА: рычит, заносит топор и раскалывает жертву сверху надвое.
+  async function gruntCapture(a) {
+    const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
+    s.image = K.bare(a, s);
+    let ang = -0.15;
+    const off = K.attach(a, s, c => { c.save(); c.translate(-0.21, 0.08); c.rotate(ang); W.axe(c, 0.4, AXE); c.restore(); P.hand(c, SKIN, -0.21, 0.08, 0.035); });
+    const st = K.stand(a, 0.55), dir = st.dir;
+    await a.all(K.walk(a, s, st.x, st.y, { hop: 5, waddle: 0.08 }), K.faceDir(a, s, dir));
+    a.sound('roar');
+    s.pivotY = 0.4;
+    await a.tween(420, (e, t) => { s.sy = 1 + 0.08 * Math.sin(PI * t); s.ox = Math.sin(t * 60) * 1.2 * u; ang = a.lerp(-0.15, 1.3, a.ease.outQuad(t)); });
+    s.ox = 0;
+    a.tremble(v, 400, 1.5);
+    await a.wait(70);
+    a.sound('whoosh');
+    await a.tween(120, e => { ang = a.lerp(1.3, -1.62, e); s.rot = dir * 0.12 * e; s.sy = 1 - 0.06 * e; }, 'inQuad');
+    a.sound('chop'); a.sound('slash');
+    a.shake(7, 260);
+    a.flash('#ffffff', 90, 0.25);
+    a.sparks(v.x, v.y - S * 0.32, { count: 18, angle: -PI / 2, spread: 2.4 });
+    const cut = a.slice(v, PI / 2 + dir * 0.06, { separation: 150, slide: 10, gravity: 1100 });
+    K.dust(a, v.x, v.y + S * 0.3, { count: 8, speed: 70 });
+    await a.wait(260);
+    await a.tween(240, e => { ang = a.lerp(-1.62, -0.15, e); s.rot = dir * 0.12 * (1 - e); s.sy = 0.94 + 0.06 * e; }, 'outQuad');
+    s.pivotY = 0;
+    off(); s.image = null;
+    await K.finish(a, { hop: 5 });
+    await cut;
+  }
+
+  // ВОЛЧИЙ ВСАДНИК: прыжок, волк прижимает и треплет жертву, затем отшвыривает.
+  async function wolfCapture(a) {
+    const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
+    const dir = K.dirSign(a, s, v.x);
+    await K.faceDir(a, s, dir);
+    s.pivotY = 0.4;
+    a.sound('growl');
+    await a.tween(380, (e, t) => { s.sy = a.lerp(1, 0.8, e); s.ox = Math.sin(t * 50) * 1.2 * u; }, 'outQuad');
+    s.ox = 0;
+    a.sound('whoosh');
+    const x0 = s.x, y0 = s.y;
+    const tx = v.x - dir * S * 0.2, ty = v.y;
+    const dist = Math.hypot(tx - x0, ty - y0);
+    const peak = Math.min(S * 0.9 + dist * 0.15, Math.max(S * 0.4, Math.min(y0, ty) - S * 0.2));
+    a.tremble(v, 600, 1.4);
+    await a.tween(Math.max(420, 280 + dist / S * 80), (e, t) => {
+      s.x = a.lerp(x0, tx, e); s.y = a.lerp(y0, ty, e);
+      s.z = Math.sin(PI * t) * peak;
+      s.sy = t < 0.25 ? a.lerp(0.8, 1.15, t / 0.25) : a.lerp(1.15, 1, (t - 0.25) / 0.75);
+      s.rot = dir * a.lerp(-0.25, 0.3, t);
+    }, 'inOutSine');
+    s.z = 0;
+    a.sound('thud'); a.sound('hit');
+    a.shake(6, 260);
+    K.dust(a, v.x, v.y + S * 0.33, { count: 12, speed: 90 });
+    v.pivotY = 0.4;
+    v.tint = '#ffffff';
+    const vx0 = v.x;
+    await a.tween(170, e => { v.rot = dir * PI / 2 * e; v.x = vx0 + dir * S * 0.22 * e; }, 'outQuad');
+    for (let i = 0; i < 3; i++) {
+      a.sound(i === 1 ? 'growl' : 'hit');
+      v.tintAmount = 0.6;
+      a.burst(v.x - dir * S * 0.05, v.y + S * 0.05, { count: 5, colors: ['#ffffff', '#f2ead8'], shape: 'spark', speed: 180, size: 1.6, life: 220 });
+      await a.tween(150, (e, t) => {
+        s.rot = dir * (0.3 + 0.16 * Math.sin(PI * 2 * t));
+        v.oy = -Math.sin(PI * t) * 6 * u; v.ox = Math.sin(PI * 2 * t) * 4 * u;
+        v.tintAmount = 0.6 * (1 - t);
+      });
+    }
+    a.sound('whoosh');
+    const fl = K.launch(a, v, { dx: dir * 1.1, dy: -0.15, h: 0.9, spin: dir * 6, ms: 700 });
+    await a.tween(240, e => { s.rot = dir * a.lerp(0.3, -0.3, e); }, 'outQuad');
+    await fl;
+    a.sound('thud');
+    K.dust(a, v.x, v.y + S * 0.3, { count: 10 });
+    await a.tween(200, e => { s.rot = dir * -0.3 * (1 - e); s.sy = 1; });
+    s.pivotY = 0;
+    await K.finish(a, { hop: 3 });
+  }
+
+  // ШАМАН: призывает грозовую тучу; три молнии — и жертва осыпается пеплом.
+  async function shamanCapture(a) {
+    const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
+    await K.face(a, s, v.x);
+    let gl = 0;
+    const offG = K.attach(a, s, c => glow(c, -0.21, -0.3, 0.15 + 0.03 * Math.sin(a.scene.time / 50), '#8fd8ff', gl));
+    a.sound('growl');
+    await a.tween(420, e => {
+      gl = e; s.z = e * 4 * u;
+      if (Math.random() < 0.5) { const p = K.world(a, s, -0.21, -0.3); a.emit({ x: p.x, y: p.y, vx: a.rand(-70, 70) * u, vy: a.rand(-70, 20) * u, size: 1.4 * u, color: '#cfefff', shape: 'spark', blend: 'lighter', life: 250 }); }
+    });
+    const cx = v.x, cy = Math.max(S * 0.45, v.y - S * 1.5);
+    let cloud = 0, light = 0;
+    const puffs = [];
+    for (let i = 0; i < 8; i++) puffs.push({ x: a.rand(-0.45, 0.45) * S, y: a.rand(-0.12, 0.1) * S, r: a.rand(0.18, 0.28) * S, ph: Math.random() * 6 });
+    const offCloud = a.layer(ctx => {
+      if (cloud <= 0) return;
+      ctx.globalAlpha = Math.min(1, cloud);
+      for (const p of puffs) {
+        const x = cx + p.x * cloud + Math.sin(a.scene.time / 400 + p.ph) * 3 * u, y = cy + p.y, r = p.r * (0.5 + 0.5 * cloud);
+        const g = ctx.createRadialGradient(x, y - r * 0.35, 0, x, y, r);
+        const l = Math.round(light * 90);
+        g.addColorStop(0, `rgba(${118 + l},${118 + l},${134 + l},0.97)`); g.addColorStop(0.7, `rgba(${62 + l},${62 + l},${74 + l},0.92)`); g.addColorStop(1, 'rgba(50,50,60,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, PI * 2); ctx.fill();
+      }
+    });
+    const rainH = v.y + S * 0.3 - cy;
+    const rain = a.layer(() => {
+      if (cloud < 0.6) return;
+      for (let k = 0; k < 2; k++) a.emit({ x: cx + a.rand(-0.45, 0.45) * S, y: cy + S * 0.08, vx: -25 * u, vy: 520 * u, size: 1 * u, color: 'rgba(175,205,235,0.75)', shape: 'spark', life: rainH / (520 * u) * 1000, len: 0.025 });
+    });
+    a.sound('whoosh');
+    await a.tween(520, e => { cloud = e; }, 'outQuad');
+    a.tremble(v, 900, 1);
+    for (let i = 0; i < 3; i++) {
+      const path = K.bolt(cx + a.rand(-0.2, 0.2) * S, cy + S * 0.1, v.x + a.rand(-0.05, 0.05) * S, v.y - S * 0.22, 0.5, 5);
+      a.sound(i === 0 ? 'thunder' : 'zap');
+      a.flash('#e8f4ff', 110, 0.45);
+      light = 1;
+      await a.effect(150, ctx => K.drawBolt(ctx, path, u, '#9fd8ff'));
+      light = 0;
+      v.tint = '#1b120c'; v.tintAmount = 0.3 + i * 0.25;
+      a.sparks(v.x, v.y - S * 0.15, { count: 12, colors: ['#ffffff', '#cfefff', '#8fd8ff'] });
+      a.shake(5, 200);
+      await a.wait(110);
+    }
+    rain();
+    const dis = K.ash(a, v, { ms: 250 });
+    a.tween(600, e => { cloud = 1 - e; gl = 1 - e; }).then(() => { offCloud(); offG(); });
+    await a.wait(200);
+    await K.finish(a, { hop: 3 });
+    await dis;
+  }
+
+  // БОЕВАЯ БАШНЯ: катапульта на верхушке мечет горящий валун.
+  async function catapultCapture(a) {
+    const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
+    await K.face(a, s, v.x);
+    let armS = 0, armA = 1.45, loaded = true;
+    const PV = [0.02, -0.3], LEN = 0.47;
+    const offArm = K.attach(a, s, c => {
+      if (armS <= 0) return;
+      c.save(); c.translate(PV[0], PV[1]); c.rotate(armA); c.scale(armS, armS);
+      K.limb(c, WOOD, 0.035, [0, 0.06, 0, -LEN + 0.03]);
+      paint(c, LEATHER, q => { q.moveTo(-0.07, -LEN + 0.03); q.quadraticCurveTo(0, -LEN + 0.09, 0.07, -LEN + 0.03); q.lineTo(0.06, -LEN - 0.01); q.lineTo(-0.06, -LEN - 0.01); q.closePath(); }, { lw: 0.014 });
+      if (loaded) { c.translate(0, -LEN - 0.04); drawBoulder(c, 0.06, true); }
+      c.restore();
+      paint(c, IRON, q => sh.circle(q, PV[0], PV[1], 0.03), { lw: 0.012 });
+    });
+    a.sound('click');
+    await a.tween(260, e => { armS = e; }, 'outBack');
+    for (let i = 0; i < 3; i++) { a.sound('click'); await a.tween(110, e => { armA = 1.45 + 0.1 * (i + e); }); }
+    a.sound('whoosh');
+    let rel = null;
+    await a.tween(170, e => {
+      armA = a.lerp(1.75, -0.4, e);
+      if (!rel && armA < 0.25) {
+        const tp = K.tip(PV[0], PV[1], armA, LEN + 0.04);
+        rel = K.world(a, s, tp[0], tp[1]);
+        loaded = false;
+      }
+    }, 'inQuad');
+    if (!rel) { const tp = K.tip(PV[0], PV[1], armA, LEN + 0.04); rel = K.world(a, s, tp[0], tp[1]); loaded = false; }
+    // полёт валуна
+    const tx = v.x, ty = v.y - S * 0.22;
+    const dd = Math.hypot(tx - rel.x, ty - rel.y);
+    const h = Math.min(S * 1.2 + dd * 0.3, rel.y + S * 0.6);
+    let bx = rel.x, by = rel.y, rot = 0;
+    const offB = a.layer(ctx => { ctx.translate(bx, by); ctx.rotate(rot); ctx.scale(S, S); drawBoulder(ctx, 0.06, true); });
+    a.tremble(v, 900, 1.2);
+    await a.tween(560 + dd / S * 70, (e, t) => {
+      bx = a.lerp(rel.x, tx, t); by = a.lerp(rel.y, ty, t) - Math.sin(PI * t) * h;
+      rot += 0.25;
+      a.emit({ x: bx + a.rand(-3, 3) * u, y: by + a.rand(-3, 3) * u, size: a.rand(4, 7) * u, grow: -0.6, color: a.pick(['#ffb347', '#ff7a1a', '#ffd27a']), shape: 'glow', blend: 'lighter', life: 300 });
+      if (Math.random() < 0.5) a.emit({ x: bx, y: by, size: 6 * u, grow: 1.4, color: 'rgba(90,80,72,0.45)', shape: 'smoke', life: 700, gravity: -20 * u });
+    }, 'linear');
+    a.tween(260, e => { armA = a.lerp(-0.4, 1.45, e); }, 'inOutQuad');
+    // удар
+    a.sound('boom'); a.sound('crunch');
+    a.shake(12, 460);
+    a.flash('#ffb060', 170, 0.4);
+    const gy = v.y + S * 0.34;
+    let crater = 1;
+    const offCrater = a.layer(ctx => { ctx.globalAlpha = 0.55 * crater; ctx.fillStyle = '#2a1e14'; ctx.beginPath(); ctx.ellipse(v.x, gy, S * 0.34, S * 0.09, 0, 0, PI * 2); ctx.fill(); }, 'under');
+    a.ring(v.x, gy, { flat: true, to: 70, color: 'rgba(255,170,80,0.9)', width: 6, ms: 480, layer: 'under' });
+    a.burst(v.x, v.y - S * 0.05, { count: 30, colors: ['#fff0c0', '#ffb347', '#ff6a1a', '#d63c12'], shape: 'glow', blend: 'lighter', speed: 240, size: 8, grow: -0.5, life: 560 });
+    a.burst(v.x, v.y - S * 0.05, { count: 16, colors: ['#7d756c', '#5d564f', '#9a9188'], shape: 'shard', speed: 300, size: 5, life: 1000, gravity: 900, spin: 10, floor: gy + S * 0.04 });
+    a.smoke(v.x, v.y, { count: 16, speed: 100, size: 13, life: 1500, colors: ['rgba(60,52,46,0.55)', 'rgba(100,90,80,0.5)'] });
+    offB();
+    const vy0 = v.y;
+    await a.tween(90, e => { v.sy = a.lerp(1, 0.4, e); v.sx = a.lerp(1, 1.3, e); v.y = vy0 + S * 0.4 * (1 - v.sy); });
+    a.sound('shatter');
+    const shp = a.shatter(v, { grid: 4, force: 340, upward: 280 });
+    await a.wait(200);
+    await a.tween(220, e => { armS = 1 - e; });
+    offArm();
+    a.tween(900, e => { crater = 1 - e; }).then(offCrater);
+    const trail = a.layer(() => { if (Math.random() < 0.35) K.dust(a, s.x, s.y + S * 0.33, { count: 1, speed: 25, size: 6 }); });
+    await K.walk(a, s, a.to.x, a.to.y, { hop: 0, waddle: 0.04, speed: 0.8 });
+    trail();
+    await K.unface(a, s);
+    await shp;
+  }
+
+  // ЧЕРНОКНИЖНИЦА: огненный череп; зелёное пламя, жертва плавится в лужу.
+  async function warlockCapture(a) {
+    const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
+    await K.face(a, s, v.x);
+    const TOP = [-0.205, -0.3];
+    let gl = 0;
+    const offG = K.attach(a, s, c => glow(c, TOP[0], TOP[1], 0.17 + 0.03 * Math.sin(a.scene.time / 45), FEL, gl));
+    a.sound('fire');
+    await a.tween(460, e => {
+      gl = e; s.z = e * 6 * u;
+      const p = K.world(a, s, TOP[0], TOP[1]);
+      if (Math.random() < 0.6) a.emit({ x: p.x + a.rand(-5, 5) * u, y: p.y, vy: -a.rand(30, 80) * u, size: a.rand(2, 3.5) * u, grow: -0.5, color: a.pick([FEL, '#c8ff8a', '#3fbf2a']), shape: 'glow', blend: 'lighter', life: 450 });
+    });
+    const p0 = K.world(a, s, TOP[0], TOP[1]);
+    const tx = v.x, ty = v.y - S * 0.12;
+    const L = Math.hypot(tx - p0.x, ty - p0.y) || 1;
+    const nx = -(ty - p0.y) / L, ny = (tx - p0.x) / L;
+    let px = p0.x, py = p0.y;
+    const offSkull = a.layer(ctx => {
+      glow(ctx, px, py, S * 0.32, FEL, 0.85);
+      ctx.save(); ctx.translate(px, py); ctx.scale(S, S); K.skull(ctx, 0.1, FEL); ctx.restore();
+    });
+    a.sound('wail');
+    a.tremble(v, 900, 1.2);
+    await a.tween(Math.max(480, L / S * 170), (e, t) => {
+      const w = Math.sin(t * PI * 2) * S * 0.2 * Math.sin(PI * t);
+      px = a.lerp(p0.x, tx, e) + nx * w; py = a.lerp(p0.y, ty, e) + ny * w;
+      a.emit({ x: px + a.rand(-4, 4) * u, y: py + a.rand(-4, 4) * u, vy: -a.rand(20, 60) * u, size: a.rand(3, 5.5) * u, grow: -0.6, color: a.pick([FEL, '#b6ff7a', '#2f9f20']), shape: 'glow', blend: 'lighter', life: 400 });
+    }, 'inQuad');
+    offSkull();
+    a.sound('fire'); a.sound('hit');
+    a.flash(FEL, 140, 0.3);
+    a.burst(tx, ty, { count: 26, colors: [FEL, '#d8ffb0', '#2f9f20'], shape: 'glow', blend: 'lighter', speed: 220, size: 5, life: 600 });
+    a.ring(tx, ty, { to: 55, color: FEL, width: 4, ms: 380 });
+    v.tint = '#3fdc2a';
+    const burn = a.layer(() => {
+      if (!v.visible) return;
+      for (let k = 0; k < 2; k++) a.emit({ x: v.x + a.rand(-0.2, 0.2) * S * v.sx, y: v.y - v.z + (0.4 - a.rand(0.05, 0.75) * v.sy) * S, vy: -a.rand(40, 110) * u, vx: a.rand(-15, 15) * u, size: a.rand(3, 6) * u, grow: -0.7, color: a.pick([FEL, '#c8ff8a', '#2fbf20', '#eaffd0']), shape: 'glow', blend: 'lighter', life: a.rand(350, 600) });
+    });
+    await a.tween(450, e => { v.tintAmount = 0.75 * e; });
+    v.pivotY = 0.4;
+    let pool = 0, poolA = 1;
+    const gy = v.y + S * 0.36;
+    const offPool = a.layer(ctx => {
+      if (pool <= 0) return;
+      ctx.globalAlpha = Math.min(1, pool * 1.5) * poolA;
+      ctx.fillStyle = '#2f6b22';
+      ctx.beginPath(); ctx.ellipse(v.x, gy, S * 0.34 * pool, S * 0.09 * pool, 0, 0, PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(150,255,110,0.55)';
+      ctx.beginPath(); ctx.ellipse(v.x - S * 0.05, gy - S * 0.015, S * 0.18 * pool, S * 0.035 * pool, 0, 0, PI * 2); ctx.fill();
+    }, 'under');
+    a.sound('fire');
+    await a.tween(760, e => { v.sy = a.lerp(1, 0.06, e); v.sx = a.lerp(1, 1.6, e); pool = Math.min(1, e * 1.3); v.tintAmount = 0.75 + 0.2 * e; }, 'inQuad');
+    v.visible = false;
+    burn();
+    for (let i = 0; i < 5; i++) a.emit({ x: v.x + a.rand(-0.25, 0.25) * S, y: gy + a.rand(-0.04, 0.03) * S, size: a.rand(2, 4) * u, grow: 0.8, color: 'rgba(170,255,130,0.9)', shape: 'ring', life: 500, delay: i * 120 });
+    const fade = a.tween(800, e => { poolA = 1 - e; gl = 1 - e; });
+    await K.finish(a, { hop: 2 });
+    await fade;
+    offPool(); offG();
+  }
+
+  // ВОЖДЬ: вихрь с двуручным топором — три удара, жертва разлетается на куски.
+  async function chiefCapture(a) {
+    const s = a.attacker, v = a.victim, u = a.unit, S = a.size;
+    s.image = K.bare(a, s);
+    const G = [-0.23, 0.1];
+    let ang = -0.1, spin = 0, wind = 0;
+    const off = K.attach(a, s, c => { c.save(); c.translate(G[0], G[1]); c.rotate(ang); W.axe(c, 0.45, AXE2); c.restore(); P.hand(c, SKIN, G[0], G[1], 0.036); });
+    const offWind = a.layer(ctx => {
+      if (wind <= 0) return;
+      ctx.globalAlpha = wind * 0.75;
+      ctx.strokeStyle = 'rgba(240,232,214,0.85)'; ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        const r = S * (0.4 + i * 0.07), y = s.y - s.z - S * 0.1 + S * i * 0.12;
+        const a0 = -spin * (1.1 + i * 0.15) + i * 2;
+        ctx.lineWidth = (2.4 - i * 0.4) * u;
+        ctx.beginPath(); ctx.ellipse(s.x, y, r, r * 0.28, 0, a0, a0 + 2.3); ctx.stroke();
+      }
+    });
+    a.sound('roar');
+    s.pivotY = 0.4;
+    await a.tween(420, (e, t) => { ang = a.lerp(-0.1, -PI / 2, e); s.sy = 1 + 0.07 * Math.sin(PI * t); }, 'outQuad');
+    const st = K.stand(a, 0.42), dir = st.dir;
+    const x0 = s.x, y0 = s.y;
+    const tMove = Math.max(320, Math.hypot(st.x - x0, st.y - y0) / S * 260);
+    const total = tMove + 1000;
+    let snd = -999, hits = 0, lastHit = 0, pieces = null;
+    const strike = () => {
+      hits++;
+      a.sound('slash'); a.sound('chop');
+      a.sparks(v.x - dir * S * 0.15, v.y - S * 0.05, { count: 12, angle: dir > 0 ? 0 : PI, spread: 1.6 });
+      a.shake(3 + hits, 160);
+      v.tint = '#ffffff'; v.tintAmount = 0.7;
+      a.tween(160, (e, t) => { v.tintAmount = 0.7 * (1 - t); v.ox = dir * Math.sin(PI * t) * 5 * u; });
+      if (hits === 3) {
+        a.sound('shatter');
+        a.flash('#ffffff', 100, 0.3);
+        pieces = a.shatter(v, { grid: 4, force: 420, upward: 200, from: { x: v.x - dir * S * 0.45, y: v.y + S * 0.2 } });
+      }
+    };
+    await a.tween(total, (e, t) => {
+      const el = t * total;
+      spin = el * 0.024;
+      s.sx = Math.cos(spin);
+      const m = Math.min(1, el / tMove);
+      s.x = a.lerp(x0, st.x, a.ease.inOutQuad(m)); s.y = a.lerp(y0, st.y, a.ease.inOutQuad(m));
+      s.z = Math.abs(Math.sin(spin)) * 2 * u;
+      wind = Math.min(1, el / 200);
+      if (el - snd > 260) { snd = el; a.sound('whoosh'); }
+      if (Math.random() < 0.3) K.dust(a, s.x + a.rand(-0.3, 0.3) * S, s.y + S * 0.33, { count: 1, speed: 40, size: 6 });
+      if (m >= 1 && hits < 3 && el - lastHit > 220 && -Math.cos(spin) * dir > 0.92) { lastHit = el; strike(); }
+    }, 'linear');
+    while (hits < 3) strike();
+    const sp0 = spin, sp1 = Math.ceil(spin / (PI * 2)) * PI * 2 + (dir > 0 ? PI : 0);
+    await a.tween(420, e => { spin = a.lerp(sp0, sp1, e); s.sx = Math.cos(spin); wind = 1 - e; s.z = 0; }, 'outQuad');
+    offWind();
+    // голова кружится
+    let stars = 1;
+    const offStars = K.attach(a, s, c => {
+      c.globalAlpha *= stars;
+      for (let i = 0; i < 3; i++) {
+        const an = a.scene.time / 140 + i * PI * 2 / 3;
+        const x = Math.cos(an) * 0.13, y = -0.36 + Math.sin(an) * 0.04;
+        paint(c, '#ffe066', q => { for (let k = 0; k < 10; k++) { const r = k % 2 ? 0.012 : 0.03, aa = k * PI / 5 - PI / 2; k ? q.lineTo(x + Math.cos(aa) * r, y + Math.sin(aa) * r) : q.moveTo(x + Math.cos(aa) * r, y + Math.sin(aa) * r); } q.closePath(); }, { lw: 0.008 });
+      }
+    });
+    await a.tween(650, (e, t) => { s.rot = Math.sin(t * PI * 4) * 0.07; ang = a.lerp(-PI / 2, -0.1, e); });
+    await a.tween(200, e => { stars = 1 - e; s.rot = 0; });
+    offStars();
+    s.pivotY = 0;
+    off(); s.image = null;
+    await K.finish(a, { hop: 4 });
+    if (pieces) await pieces;
+  }
+
+  K.faction({
+    id: 'orcs',
+    name: 'Орки',
+    trim: RED,
+    units: {
+      p: { name: 'Рубака', scale: 0.9, draw: grunt },
+      n: { name: 'Волчий всадник', draw: wolfRider },
+      b: { name: 'Шаман', draw: shaman },
+      r: { name: 'Боевая башня', draw: orcTower },
+      q: { name: 'Чернокнижница', draw: warlock },
+      k: { name: 'Вождь', draw: chieftain }
+    },
+    captures: { p: gruntCapture, n: wolfCapture, b: shamanCapture, r: catapultCapture, q: warlockCapture, k: chiefCapture }
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
