@@ -336,4 +336,6 @@ textarea.code, input.code { width: 100%; font-family: Consolas, "Courier New", m
   .navbar { gap: 4px; }
   .navbar button { padding: 0 4px; }
   .navbar .pace-btn { margin-left: 2px; }
+  /* значкам хватает узкой кнопки, а «▶ Авто» не должна переноситься */
+  #btnAutoplay { flex-grow: 1.6; white-space: nowrap; }
 }
