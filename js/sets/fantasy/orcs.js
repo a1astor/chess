@@ -17,6 +17,10 @@
   const FEL = '#7dff4a';
   const AXE = { haft: WOOD, blade: '#a9aeb3', wrap: LEATHER };
   const AXE2 = { haft: '#5a3c22', blade: '#b0b5bb', double: true, spike: true, size: 1.1, wrap: RED };
+  K.mat([IRON, IRON_D], 'metal'); K.mat(RED, 'cloth'); K.mat([LEATHER, LEATHER_L], 'leather');
+  K.mat([SKIN, SKIN_D], 'skin'); K.mat([FUR, FUR_L], 'fur'); K.mat(HAIR, 'hair'); K.mat([WOOD, '#5a3c22'], 'wood');
+  K.mat(['#6d6672', '#aaa2aa', '#4a4450', '#8a8590', '#77727c'], 'fur'); K.mat(['#7a5536', '#8a3a24', '#a8664a', '#2a1a24'], 'leather');
+  K.mat(['#3a2030', '#9a2a20'], 'cloth'); K.mat(['#5e4126', '#6b4a2a', '#3b2a24', '#4a3420'], 'wood'); K.mat('#e8e4dc', 'hair');
 
   /* ------------------------------ Рисунки ------------------------------ */
   function orcHead(c, x, y, r, o) {
@@ -30,9 +34,54 @@
       q.quadraticCurveTo(x + r, y - r * 1.05, x + r, y - r * 0.2);
       q.lineTo(x + r * 1.05, y + r * 0.55); q.quadraticCurveTo(x, y + r * 1.2, x - r * 1.05, y + r * 0.55); q.closePath();
     });
+    const k = K.vis(c, 50, 90);
+    // внутренность ушей, серьги
+    c.fillStyle = 'rgba(40,60,20,0.45)';
+    c.beginPath();
+    sh.poly(c, [x - r * 0.9, y - r * 0.08, x - r * 1.42, y - r * 0.48, x - r * 0.9, y + r * 0.16]);
+    sh.poly(c, [x + r * 0.9, y - r * 0.08, x + r * 1.42, y - r * 0.48, x + r * 0.9, y + r * 0.16]);
+    c.fill();
+    if (o.rings) { stroke(c, OUT, r * 0.1, q => sh.circle(q, x - r * 1.44, y - r * 0.35, r * 0.1)); stroke(c, '#d9dde2', r * 0.05, q => sh.circle(q, x - r * 1.44, y - r * 0.35, r * 0.1)); }
+    // тяжёлые надбровья с тенью под ними
+    stroke(c, 'rgba(25,40,10,0.35)', r * 0.22, q => { sh.line(q, [x - r * 0.7, y - r * 0.24, x - r * 0.12, y - r * 0.0]); sh.line(q, [x + r * 0.7, y - r * 0.24, x + r * 0.12, y - r * 0.0]); });
     stroke(c, SKIN_D, r * 0.2, q => { sh.line(q, [x - r * 0.72, y - r * 0.38, x - r * 0.12, y - r * 0.12]); sh.line(q, [x + r * 0.72, y - r * 0.38, x + r * 0.12, y - r * 0.12]); });
+    stroke(c, 'rgba(200,240,150,0.35)', r * 0.06, q => { sh.line(q, [x - r * 0.68, y - r * 0.45, x - r * 0.2, y - r * 0.24]); sh.line(q, [x + r * 0.68, y - r * 0.45, x + r * 0.2, y - r * 0.24]); });
+    // боевая раскраска под глазами
+    if (o.warpaint) {
+      // по две полосы вниз от каждого глаза
+      c.fillStyle = o.warpaint;
+      c.beginPath();
+      for (const sg of [-1, 1]) for (const d of [0.28, 0.52]) {
+        const sx = x + sg * r * d;
+        c.moveTo(sx - r * 0.06, y + r * 0.16); c.lineTo(sx + r * 0.06, y + r * 0.16); c.lineTo(sx + sg * r * 0.06, y + r * 0.5); c.closePath();
+      }
+      c.fill();
+    }
+    // шрам через глаз со стежками
+    if (o.scar) {
+      const sc = q => { q.moveTo(x - r * 0.62, y - r * 0.55); q.quadraticCurveTo(x - r * 0.5, y, x - r * 0.24, y + r * 0.5); };
+      stroke(c, 'rgba(30,45,15,0.5)', r * 0.14, sc);
+      stroke(c, '#b9c98e', r * 0.07, sc);
+      const qb = (t, a, b, e) => (1 - t) * (1 - t) * a + 2 * t * (1 - t) * b + t * t * e;
+      if (k) stroke(c, `rgba(30,20,15,${0.8 * k})`, r * 0.035, q => {
+        for (const t of [0.2, 0.42, 0.8]) { const px = qb(t, x - r * 0.62, x - r * 0.5, x - r * 0.24), py = qb(t, y - r * 0.55, y, y + r * 0.5); sh.line(q, [px - r * 0.1, py - r * 0.02, px + r * 0.1, py + r * 0.02]); }
+      });
+    }
     if (o.glow) P.glowEyes(c, x, y + r * 0.02, r * 0.4, r * 0.13, o.glow);
-    else P.eyes(c, x, y + r * 0.02, r * 0.4, r * 0.13, o.eye || '#ffcc33');
+    else {
+      P.eyes(c, x, y + r * 0.02, r * 0.4, r * 0.14, o.eye || '#ffcc33');
+      c.fillStyle = OUT; c.beginPath(); sh.ell(c, x - r * 0.42, y + r * 0.03, r * 0.035, r * 0.1); sh.ell(c, x + r * 0.38, y + r * 0.03, r * 0.035, r * 0.1); c.fill();
+      if (k) { c.fillStyle = `rgba(255,255,255,${0.85 * k})`; c.beginPath(); sh.circle(c, x - r * 0.46, y - r * 0.03, r * 0.04); sh.circle(c, x + r * 0.34, y - r * 0.03, r * 0.04); c.fill(); }
+    }
+    // широкий нос с ноздрями
+    paint(c, SKIN, q => {
+      q.moveTo(x - r * 0.06, y + r * 0.1); q.quadraticCurveTo(x - r * 0.1, y + r * 0.27, x - r * 0.25, y + r * 0.35);
+      q.quadraticCurveTo(x - r * 0.21, y + r * 0.47, x, y + r * 0.43); q.quadraticCurveTo(x + r * 0.21, y + r * 0.47, x + r * 0.25, y + r * 0.35);
+      q.quadraticCurveTo(x + r * 0.1, y + r * 0.27, x + r * 0.06, y + r * 0.1); q.closePath();
+    }, { lw: r * 0.05, line: 'rgba(25,40,10,0.75)', bevel: r * 0.1 });
+    c.fillStyle = 'rgba(20,30,8,0.75)'; c.beginPath(); sh.ell(c, x - r * 0.12, y + r * 0.39, r * 0.055, r * 0.032); sh.ell(c, x + r * 0.12, y + r * 0.39, r * 0.055, r * 0.032); c.fill();
+    // рот с выпяченной нижней губой
+    paint(c, SKIN_D, q => { q.moveTo(x - r * 0.44, y + r * 0.6); q.quadraticCurveTo(x, y + r * 0.86, x + r * 0.44, y + r * 0.6); q.quadraticCurveTo(x, y + r * 0.66, x - r * 0.44, y + r * 0.6); q.closePath(); }, { lw: r * 0.06, bevel: r * 0.08 });
     stroke(c, OUT, r * 0.12, q => { q.moveTo(x - r * 0.4, y + r * 0.62); q.quadraticCurveTo(x, y + r * 0.5, x + r * 0.4, y + r * 0.62); });
     const tk = o.tusks === undefined ? 1 : o.tusks;
     if (tk) paint(c, TUSK, q => {
@@ -41,55 +90,106 @@
     }, { lw: 0.01 });
   }
 
+  /** Шип татуировки: основание (x, y), направление ang, длина len, ширина w. */
+  function thorn(q, x, y, len, ang, w) {
+    const cx = Math.cos(ang), cy = Math.sin(ang), nx = -cy * w, ny = cx * w;
+    q.moveTo(x + nx, y + ny);
+    q.quadraticCurveTo(x + cx * len * 0.6 + nx * 0.6, y + cy * len * 0.6 + ny * 0.6, x + cx * len - ny * 0.6, y + cy * len + nx * 0.6);
+    q.quadraticCurveTo(x + cx * len * 0.5 - nx * 0.5, y + cy * len * 0.5 - ny * 0.5, x - nx, y - ny);
+    q.closePath();
+  }
+
   function grunt(c, o) {
-    P.legs(c, LEATHER, FUR, { w: 0.065 });
+    P.legs(c, LEATHER, FUR, { w: 0.065, extra: (q, x0, x1) => paint(q, LEATHER_L, r => sh.rect(r, x0 - 0.012, 0.293, x1 + 0.012, 0.309), { lw: 0.008, tex: false }) });
     at('body');
-    paint(c, RED, q => sh.poly(q, [-0.075, 0.1, 0.075, 0.1, 0.065, 0.29, 0, 0.255, -0.065, 0.29]));
+    // набедренная повязка с рваным краем
+    paint(c, RED, q => sh.poly(q, [-0.075, 0.1, 0.075, 0.1, 0.068, 0.29, 0.055, 0.272, 0.044, 0.284, 0.03, 0.262, 0.016, 0.268, 0, 0.252,
+      -0.016, 0.268, -0.03, 0.262, -0.044, 0.284, -0.055, 0.272, -0.068, 0.29]));
+    stroke(c, 'rgba(50,8,4,0.55)', 0.012, q => sh.line(q, [-0.072, 0.147, 0.072, 0.147]));
+    // голый торс: грудь, пресс, ключицы, татуировка
     paint(c, SKIN, q => sh.torso(q, 0.17, 0.11, -0.07, 0.13));
-    stroke(c, SKIN_D, 0.012, q => { q.moveTo(-0.1, -0.01); q.quadraticCurveTo(-0.05, 0.03, 0, 0.0); q.quadraticCurveTo(0.05, 0.03, 0.1, -0.01); sh.line(q, [0, 0.0, 0, 0.09]); });
+    stroke(c, 'rgba(25,45,10,0.3)', 0.022, q => { q.moveTo(-0.11, 0.004); q.quadraticCurveTo(-0.05, 0.046, 0, 0.016); q.quadraticCurveTo(0.05, 0.046, 0.11, 0.004); });
+    stroke(c, SKIN_D, 0.012, q => { q.moveTo(-0.1, -0.01); q.quadraticCurveTo(-0.05, 0.03, 0, 0.0); q.quadraticCurveTo(0.05, 0.03, 0.1, -0.01); sh.line(q, [0, 0.0, 0, 0.1]); });
+    stroke(c, 'rgba(225,255,175,0.32)', 0.011, q => { q.moveTo(-0.095, -0.038); q.quadraticCurveTo(-0.06, -0.052, -0.022, -0.036); q.moveTo(0.022, -0.036); q.quadraticCurveTo(0.06, -0.052, 0.095, -0.038); });
+    stroke(c, 'rgba(225,255,175,0.28)', 0.007, q => { sh.line(q, [-0.028, -0.06, -0.105, -0.066]); sh.line(q, [0.028, -0.06, 0.105, -0.066]); });
+    stroke(c, K.rgba(SKIN_D, 0.85), 0.008, q => { for (const y of [0.036, 0.064, 0.092]) { sh.line(q, [-0.046, y, -0.012, y + 0.005]); sh.line(q, [0.012, y + 0.005, 0.046, y]); } });
+    c.fillStyle = 'rgba(14,32,10,0.62)';
+    c.beginPath(); thorn(c, 0.052, 0.006, 0.055, -0.5, 0.008); thorn(c, 0.066, 0.026, 0.05, -0.15, 0.007); thorn(c, 0.05, -0.016, 0.042, -0.95, 0.006); c.fill();
+    // перевязь с заклёпками, ожерелье из клыков
     paint(c, LEATHER, q => sh.poly(q, [-0.16, -0.065, -0.115, -0.075, 0.125, 0.115, 0.08, 0.125]), { lw: 0.014 });
-    P.belt(c, LEATHER_L, 0.115, 0.115, IRON);
+    for (const t of [0.12, 0.38, 0.64, 0.9]) K.rivet(c, -0.137 + 0.237 * t, -0.07 + 0.19 * t, 0.0075, '#9a979e');
+    stroke(c, '#2a1a10', 0.006, q => { q.moveTo(-0.086, -0.066); q.quadraticCurveTo(0, -0.02, 0.086, -0.066); });
+    for (const t of [0.18, 0.34, 0.5, 0.66, 0.82]) {
+      const bx = -0.086 * (1 - t) * (1 - t) + 0.086 * t * t, by = -0.066 * ((1 - t) * (1 - t) + t * t) - 0.04 * t * (1 - t);
+      const ln = t === 0.5 ? 0.032 : 0.024;
+      paint(c, TUSK, q => { q.moveTo(bx - 0.007, by); q.quadraticCurveTo(bx - 0.004, by + ln * 0.7, bx + 0.002, by + ln); q.quadraticCurveTo(bx + 0.006, by + ln * 0.5, bx + 0.007, by); q.closePath(); }, { lw: 0.006, bevel: 0.006 });
+    }
+    // пояс с черепом-пряжкой
+    P.belt(c, LEATHER_L, 0.115, 0.115);
+    for (const x of [-0.092, -0.058, 0.058, 0.092]) K.rivet(c, x, 0.115, 0.0075, '#9a979e');
+    c.save(); c.translate(0, 0.104); K.skull(c, 0.028, null, BONE); c.restore();
     at('handF', 'weapon');
     if (!o.bare) { c.save(); c.translate(-0.21, 0.08); c.rotate(-0.15); W.axe(c, 0.4, AXE); c.restore(); }
     at('armF');
     P.arm(c, SKIN, -0.16, -0.04, -0.21, 0.075, 0.068);
+    stroke(c, 'rgba(225,255,175,0.3)', 0.012, q => { q.moveTo(-0.17, -0.035); q.quadraticCurveTo(-0.19, -0.01, -0.186, 0.012); });
+    K.limb(c, LEATHER, 0.076, [-0.19, 0.029, -0.205, 0.064]);
+    K.rivet(c, -0.194, 0.038, 0.0075, '#9a979e'); K.rivet(c, -0.201, 0.056, 0.0075, '#9a979e');
     P.hand(c, SKIN, -0.21, 0.08, 0.035);
     at('armB');
     P.arm(c, SKIN, 0.16, -0.04, 0.2, 0.08, 0.068);
     paint(c, LEATHER, q => sh.rrect(q, 0.17, 0.02, 0.235, 0.07, 0.01), { lw: 0.012 });
+    K.rivet(c, 0.188, 0.045, 0.0075, '#9a979e'); K.rivet(c, 0.217, 0.045, 0.0075, '#9a979e');
     P.hand(c, SKIN, 0.2, 0.09, 0.035);
     at('body');
     P.pauldron(c, IRON, 0.16, -0.07, 0.072, 3, BONE);
     at('head');
-    orcHead(c, 0, -0.15, 0.085);
+    orcHead(c, 0, -0.15, 0.085, { scar: true, rings: true, warpaint: 'rgba(110,14,10,0.7)' });
     paint(c, HAIR, q => { q.moveTo(-0.03, -0.228); q.quadraticCurveTo(-0.01, -0.34, 0.07, -0.35); q.quadraticCurveTo(0.035, -0.3, 0.035, -0.228); q.closePath(); }, { lw: 0.014 });
+    paint(c, BONE, q => sh.rrect(q, -0.027, -0.262, 0.037, -0.245, 0.006), { lw: 0.008 });
   }
 
   function wolfRider(c, o) {
-    const WOLF = '#6d6672', WOLF_L = '#aaa2aa';
+    const WOLF = '#6d6672', WOLF_L = '#aaa2aa', WOLF_D = '#4a4450';
     // всадник
     at('body');
     paint(c, LEATHER, q => sh.torso(q, 0.1, 0.08, -0.19, 0.08, 0.14));
     paint(c, IRON_D, q => sh.poly(q, [0.08, -0.18, 0.2, -0.18, 0.19, -0.05, 0.09, -0.05]), { lw: 0.014 });
+    for (const [x, y] of [[0.092, -0.168], [0.188, -0.168], [0.098, -0.062], [0.182, -0.062]]) K.rivet(c, x, y, 0.0065, '#9a979e');
+    stroke(c, 'rgba(160,30,20,0.75)', 0.012, q => sh.line(q, [0.11, -0.15, 0.14, -0.11, 0.17, -0.15]));
     P.pauldron(c, IRON, 0.06, -0.2, 0.05, 2, BONE);
     at('armF');
     P.arm(c, SKIN, 0.21, -0.15, 0.28, 0.01, 0.05);
+    K.limb(c, LEATHER, 0.058, [0.252, -0.055, 0.271, -0.012]);
+    K.rivet(c, 0.262, -0.034, 0.0065, '#9a979e');
     P.hand(c, SKIN, 0.28, 0.02, 0.03);
     at('head');
-    orcHead(c, 0.145, -0.265, 0.068);
+    orcHead(c, 0.145, -0.265, 0.068, { warpaint: 'rgba(110,14,10,0.7)' });
     paint(c, HAIR, q => { q.moveTo(0.12, -0.33); q.quadraticCurveTo(0.16, -0.4, 0.23, -0.39); q.quadraticCurveTo(0.19, -0.36, 0.17, -0.33); q.closePath(); }, { lw: 0.012 });
-    // волк
+    paint(c, BONE, q => sh.rrect(q, 0.13, -0.352, 0.168, -0.338, 0.005), { lw: 0.007 });
+    // волк: хвост, тело, лапы с когтями
     at('mount');
+    paint(c, WOLF, q => { q.moveTo(0.29, 0.15); q.bezierCurveTo(0.36, 0.13, 0.4, 0.07, 0.39, 0.0); q.bezierCurveTo(0.43, 0.06, 0.43, 0.16, 0.33, 0.235); q.closePath(); });
+    paint(c, WOLF_L, q => { q.moveTo(0.39, 0.0); q.quadraticCurveTo(0.42, 0.03, 0.418, 0.07); q.quadraticCurveTo(0.4, 0.05, 0.385, 0.04); q.closePath(); }, { lw: 0.008 });
     paint(c, WOLF, q => sh.ell(q, 0.13, 0.2, 0.2, 0.12));
     [['m1', -0.13], ['m2', -0.045], ['m3', 0.21]].forEach(([b, x]) => {
       at(b);
       paint(c, WOLF, q => sh.rrect(q, x, 0.22, x + 0.055, 0.34, 0.02));
       paint(c, '#3e3a42', q => sh.ell(q, x + 0.028, 0.338, 0.038, 0.016), { lw: 0.01 });
+      paint(c, BONE, q => { for (let k = 0; k < 3; k++) sh.poly(q, [x - 0.008 + k * 0.016, 0.348, x + 0.004 + k * 0.016, 0.348, x - 0.008 + k * 0.016, 0.36]); }, { lw: 0.004, tex: false });
     });
+    // попона с узором, ремень седла, клыки-обереги
     at('mount');
-    paint(c, RED, q => { q.moveTo(0.0, 0.1); q.quadraticCurveTo(0.17, 0.05, 0.32, 0.12); q.lineTo(0.3, 0.27); q.lineTo(0.26, 0.23); q.lineTo(0.22, 0.28); q.lineTo(0.17, 0.23); q.lineTo(0.12, 0.28); q.lineTo(0.08, 0.23); q.lineTo(0.04, 0.27); q.closePath(); });
+    const cloth = q => { q.moveTo(0.0, 0.1); q.quadraticCurveTo(0.17, 0.05, 0.32, 0.12); q.lineTo(0.3, 0.27); q.lineTo(0.26, 0.23); q.lineTo(0.22, 0.28); q.lineTo(0.17, 0.23); q.lineTo(0.12, 0.28); q.lineTo(0.08, 0.23); q.lineTo(0.04, 0.27); q.closePath(); };
+    paint(c, RED, cloth);
+    c.save(); c.beginPath(); cloth(c); c.clip();
+    stroke(c, 'rgba(25,8,5,0.6)', 0.01, q => { q.moveTo(0.0, 0.19); for (let x = 0.03, i = 0; x < 0.34; x += 0.03, i++) q.lineTo(x, i % 2 ? 0.19 : 0.165); });
+    c.restore();
+    paint(c, LEATHER, q => { q.moveTo(0.05, 0.085); q.quadraticCurveTo(0.17, 0.045, 0.29, 0.1); q.lineTo(0.285, 0.125); q.quadraticCurveTo(0.17, 0.075, 0.055, 0.11); q.closePath(); }, { lw: 0.01 });
+    for (const x of [0.1, 0.2]) K.rivet(c, x, x === 0.1 ? 0.084 : 0.086, 0.0065, '#9a979e');
+    paint(c, TUSK, q => { for (const [x, y] of [[0.12, 0.28], [0.22, 0.28]]) { q.moveTo(x - 0.007, y - 0.008); q.quadraticCurveTo(x - 0.004, y + 0.02, x + 0.002, y + 0.03); q.quadraticCurveTo(x + 0.006, y + 0.012, x + 0.007, y - 0.008); q.closePath(); } }, { lw: 0.006, bevel: 0.005 });
     at('mhead');
-    paint(c, WOLF, q => {
+    const neck = q => {
       q.moveTo(0.13, 0.3);
       q.bezierCurveTo(0.17, 0.08, 0.12, -0.13, -0.02, -0.2);
       q.lineTo(0.0, -0.33); q.lineTo(-0.07, -0.215);
@@ -99,14 +199,36 @@
       q.lineTo(-0.12, 0.04);
       q.bezierCurveTo(-0.15, 0.12, -0.19, 0.22, -0.17, 0.3);
       q.closePath();
-    });
+    };
+    paint(c, WOLF, neck);
+    // тёмный гребень шерсти вдоль холки
+    paint(c, WOLF_D, q => {
+      q.moveTo(-0.03, -0.205);
+      q.bezierCurveTo(0.06, -0.16, 0.14, -0.06, 0.158, 0.1);
+      for (const [x, y] of [[0.135, 0.08], [0.14, 0.05], [0.118, 0.03], [0.125, 0.0], [0.1, -0.03], [0.105, -0.06], [0.075, -0.085], [0.078, -0.115], [0.045, -0.13], [0.042, -0.158], [0.01, -0.168], [0.005, -0.19]]) q.lineTo(x, y);
+      q.closePath();
+    }, { lw: 0.01 });
     paint(c, '#5a1414', q => sh.poly(q, [-0.325, -0.058, -0.17, -0.05, -0.29, -0.004]), { lw: 0.01 });
-    paint(c, '#ffffff', q => { [-0.3, -0.26, -0.22].forEach(x => sh.poly(q, [x, -0.058, x + 0.018, -0.056, x + 0.009, -0.03])); [-0.27, -0.23].forEach(x => sh.poly(q, [x, -0.012, x + 0.018, -0.02, x + 0.012, -0.042])); }, { lw: 0.006 });
+    paint(c, '#ffffff', q => { [-0.3, -0.26, -0.22].forEach(x => sh.poly(q, [x, -0.058, x + 0.018, -0.056, x + 0.009, -0.03])); [-0.27, -0.23].forEach(x => sh.poly(q, [x, -0.012, x + 0.018, -0.02, x + 0.012, -0.042])); }, { lw: 0.006, mat: 'plain', tex: false });
     paint(c, WOLF_L, q => { sh.poly(q, [-0.12, 0.04, -0.17, 0.13, -0.11, 0.11, -0.15, 0.21, -0.08, 0.18, -0.11, 0.28, -0.03, 0.22, -0.02, 0.1]); }, { lw: 0.012 });
     paint(c, WOLF_L, q => sh.poly(q, [-0.005, -0.21, 0.0, -0.3, -0.05, -0.22]), { line: false });
+    // ошейник с шипами
+    const cy = x => 0.035 + 0.03 * (1 - Math.pow(x / 0.15, 2)) - x * 0.2;
+    paint(c, IRON, q => { for (const x of [-0.085, -0.03, 0.03, 0.085]) { const y = cy(x) - 0.012; sh.poly(q, [x - 0.011, y, x - 0.002, y - 0.032, x + 0.011, y]); } }, { lw: 0.007 });
+    c.save(); c.beginPath(); neck(c); c.clip();
+    paint(c, LEATHER, q => { q.moveTo(-0.2, cy(-0.2) - 0.014); for (let x = -0.15; x <= 0.2; x += 0.05) q.lineTo(x, cy(x) - 0.014); for (let x = 0.2; x >= -0.2; x -= 0.05) q.lineTo(x, cy(x) + 0.014); q.closePath(); }, { lw: 0.01 });
+    c.restore();
+    for (const x of [-0.058, 0.0, 0.058]) K.rivet(c, x, cy(x), 0.006, '#9a979e');
+    // нос, оскал, глаз с вертикальным зрачком
     c.fillStyle = '#111'; c.beginPath(); sh.circle(c, -0.345, -0.085, 0.019); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.6)'; c.beginPath(); sh.ell(c, -0.35, -0.094, 0.007, 0.004); c.fill();
+    const wk = K.vis(c, 50, 90);
+    if (wk) stroke(c, `rgba(30,26,34,${0.7 * wk})`, 0.006, q => { for (const x of [-0.27, -0.245, -0.22]) { q.moveTo(x, -0.132 + (x + 0.27) * 0.25); q.quadraticCurveTo(x + 0.006, -0.122 + (x + 0.27) * 0.25, x + 0.003, -0.112 + (x + 0.27) * 0.25); } });
     stroke(c, OUT, 0.016, q => sh.line(q, [-0.18, -0.175, -0.11, -0.15]));
-    P.eyes(c, -0.125, -0.138, 0, 0.014, '#ffcc22');
+    glow(c, -0.125, -0.138, 0.04, '#ffb020', 0.5);
+    paint(c, '#ffcc22', q => sh.ell(q, -0.125, -0.138, 0.018, 0.012, -0.25), { lw: 0.006, mat: 'plain', tex: false, bevel: false });
+    c.fillStyle = OUT; c.beginPath(); sh.ell(c, -0.127, -0.138, 0.0042, 0.0105); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.9)'; c.beginPath(); sh.circle(c, -0.133, -0.143, 0.0035); c.fill();
     // топор — перед волком: в замахе и ударе он не прячется за его головой
     at('handF', 'weapon');
     if (!o.bare) { c.save(); c.translate(0.28, 0.02); c.rotate(0.3); W.axe(c, 0.36, AXE); c.restore(); }
@@ -114,44 +236,87 @@
     P.hand(c, SKIN, 0.28, 0.02, 0.03);
     at('body');
     P.hand(c, SKIN, 0.05, -0.04, 0.026);
-    stroke(c, LEATHER_L, 0.012, q => sh.line(q, [0.05, -0.04, -0.12, -0.08]));
+    stroke(c, OUT, 0.012, q => sh.line(q, [0.05, -0.04, -0.12, -0.08]));
+    stroke(c, LEATHER_L, 0.006, q => sh.line(q, [0.05, -0.04, -0.12, -0.08]));
+  }
+
+  /** Перо: основание (x, y), направление ang, длина len. */
+  function feather(c, col, x, y, len, ang) {
+    const cx = Math.cos(ang), cy = Math.sin(ang), nx = -cy, ny = cx, w = len * 0.2;
+    paint(c, col, q => {
+      q.moveTo(x, y);
+      q.quadraticCurveTo(x + cx * len * 0.45 + nx * w, y + cy * len * 0.45 + ny * w, x + cx * len, y + cy * len);
+      q.quadraticCurveTo(x + cx * len * 0.45 - nx * w, y + cy * len * 0.45 - ny * w, x, y);
+      q.closePath();
+    }, { lw: 0.008, mat: 'hair' });
+    stroke(c, 'rgba(40,25,15,0.55)', 0.004, q => {
+      sh.line(q, [x, y, x + cx * len * 0.92, y + cy * len * 0.92]);
+      const mx = x + cx * len * 0.55, my = y + cy * len * 0.55;
+      sh.line(q, [mx + nx * w * 0.75, my + ny * w * 0.75, mx + nx * w * 0.2 + cx * 0.01, my + ny * w * 0.2 + cy * 0.01]);
+    });
   }
 
   function shaman(c, o) {
-    // посох с черепом барана и перьями
+    const HIDE = '#7a5536', PELT = '#8a8590', BEARD_W = '#e8e4dc';
+    // посох с черепом барана, перьями и бусами
     at('handF', 'weapon');
     c.save(); c.translate(-0.21, 0.33); W.staff(c, 0.6, { wood: '#6b4a2a', bend: -0.02 }); c.restore();
+    stroke(c, 'rgba(40,25,15,0.85)', 0.004, q => { q.moveTo(-0.2, -0.255); q.quadraticCurveTo(-0.165, -0.22, -0.158, -0.15); });
+    [[-0.192, -0.244, RED], [-0.176, -0.226, BONE], [-0.166, -0.204, '#3a8ad8'], [-0.161, -0.18, BONE]].forEach(([x, y, col]) => paint(c, col, q => sh.circle(q, x, y, 0.008), { lw: 0.005, tex: false, bevel: 0.004 }));
+    feather(c, '#f0ead8', -0.158, -0.15, 0.07, PI / 2 - 0.1);
+    stroke(c, OUT, 0.012, q => { for (const yy of [-0.24, -0.225]) sh.line(q, [-0.222, yy, -0.198, yy + 0.004]); });
+    stroke(c, '#c9a86a', 0.006, q => { for (const yy of [-0.24, -0.225]) sh.line(q, [-0.222, yy, -0.198, yy + 0.004]); });
     K.horn(c, -0.235, -0.3, -1, 0.6, BONE); K.horn(c, -0.185, -0.3, 1, 0.6, BONE);
     c.save(); c.translate(-0.21, -0.3); K.skull(c, 0.045); c.restore();
-    paint(c, RED, q => { sh.poly(q, [-0.25, -0.26, -0.27, -0.15, -0.245, -0.16]); }, { lw: 0.01 });
-    paint(c, '#f0ead8', q => { sh.poly(q, [-0.17, -0.26, -0.15, -0.16, -0.175, -0.17]); }, { lw: 0.01 });
-    // одеяние из шкур
+    feather(c, RED, -0.25, -0.26, 0.11, PI / 2 + 0.25);
+    // одеяние из шкур с меховым подолом
     at('body');
-    paint(c, '#7a5536', q => sh.robe(q, 0.13, 0.24, -0.07, 0.35));
-    stroke(c, FUR_L, 0.028, q => { q.moveTo(-0.22, 0.32); for (let x = -0.18; x <= 0.24; x += 0.045) q.lineTo(x, x % 0.09 < 0.04 ? 0.3 : 0.345); });
-    paint(c, LEATHER, q => sh.poly(q, [-0.05, -0.06, 0.05, -0.06, 0.06, 0.33, -0.06, 0.33]), { lw: 0.014 });
+    const robe = q => sh.robe(q, 0.13, 0.24, -0.07, 0.35);
+    paint(c, HIDE, robe);
+    c.save(); c.beginPath(); robe(c); c.clip();
+    paint(c, FUR_L, q => { q.moveTo(-0.3, 0.42); q.lineTo(-0.3, 0.31); for (let x = -0.28, i = 0; x <= 0.3; x += 0.028, i++) q.lineTo(x, i % 2 ? 0.282 : 0.305); q.lineTo(0.3, 0.42); q.closePath(); }, { lw: 0.01 });
+    c.restore();
+    c.beginPath(); robe(c); c.strokeStyle = OUT; c.lineWidth = K.olw(c, K.LW); c.stroke();
+    const panel = q => sh.poly(q, [-0.05, -0.06, 0.05, -0.06, 0.06, 0.33, -0.06, 0.33]);
+    paint(c, LEATHER, panel, { lw: 0.014 });
     paint(c, '#c94a2a', q => { for (let y = 0.02; y < 0.3; y += 0.07) sh.poly(q, [-0.035, y, 0.035, y, 0, y + 0.04]); }, { lw: 0.008 });
+    const sk = K.vis(c, 80, 150);
+    if (sk) { c.save(); c.globalAlpha = sk; c.setLineDash([0.01, 0.008]); stroke(c, 'rgba(230,200,150,0.7)', 0.004, q => { sh.line(q, [-0.039, -0.05, -0.048, 0.32]); sh.line(q, [0.039, -0.05, 0.048, 0.32]); }); c.setLineDash([]); c.restore(); }
+    // пояс-верёвка, кошель с оберегом
+    K.limb(c, '#a08050', 0.012, [-0.15, 0.1, 0, 0.115, 0.15, 0.1]);
+    paint(c, LEATHER_L, q => { q.moveTo(0.075, 0.112); q.lineTo(0.125, 0.106); q.quadraticCurveTo(0.14, 0.17, 0.1, 0.18); q.quadraticCurveTo(0.065, 0.175, 0.075, 0.112); q.closePath(); }, { lw: 0.01 });
+    stroke(c, '#a08050', 0.005, q => sh.line(q, [0.074, 0.122, 0.127, 0.116]));
+    paint(c, BONE, q => { q.moveTo(0.1, 0.18); q.lineTo(0.108, 0.2); q.lineTo(0.1, 0.218); q.lineTo(0.092, 0.2); q.closePath(); }, { lw: 0.005, tex: false });
     at('armF');
-    P.arm(c, '#7a5536', -0.12, -0.04, -0.205, 0.05, 0.058);
+    P.arm(c, HIDE, -0.12, -0.04, -0.205, 0.05, 0.058);
+    P.cuff(c, FUR_L, -0.181, 0.022, -0.2, 0.045, 0.062, 0.07);
     P.hand(c, SKIN, -0.21, 0.055, 0.032);
     at('armB');
-    P.arm(c, '#7a5536', 0.12, -0.04, 0.16, 0.08, 0.058);
+    P.arm(c, HIDE, 0.12, -0.04, 0.16, 0.08, 0.058);
+    P.cuff(c, FUR_L, 0.148, 0.045, 0.157, 0.072, 0.062, 0.07);
     P.hand(c, SKIN, 0.165, 0.09, 0.032);
     glow(c, 0.17, 0.05, 0.06, '#8fd8ff', 0.8);
-    // меховая накидка
+    stroke(c, '#e8f8ff', 0.006, q => sh.line(q, [0.158, 0.012, 0.176, 0.034, 0.164, 0.044, 0.182, 0.068]));
+    // меховая накидка с клыками
     at('body');
-    paint(c, '#8a8590', q => { q.moveTo(-0.17, -0.02); q.quadraticCurveTo(-0.17, -0.1, 0, -0.1); q.quadraticCurveTo(0.17, -0.1, 0.17, -0.02); q.lineTo(0.12, 0.0); q.lineTo(0.08, -0.03); q.lineTo(0.03, 0.0); q.lineTo(-0.02, -0.03); q.lineTo(-0.07, 0.0); q.lineTo(-0.12, -0.03); q.closePath(); });
+    paint(c, PELT, q => { q.moveTo(-0.17, -0.02); q.quadraticCurveTo(-0.17, -0.1, 0, -0.1); q.quadraticCurveTo(0.17, -0.1, 0.17, -0.02); q.lineTo(0.12, 0.0); q.lineTo(0.08, -0.03); q.lineTo(0.03, 0.0); q.lineTo(-0.02, -0.03); q.lineTo(-0.07, 0.0); q.lineTo(-0.12, -0.03); q.closePath(); });
     paint(c, BONE, q => { for (let i = -3; i <= 3; i++) sh.poly(q, [i * 0.03 - 0.008, -0.045 + Math.abs(i) * 0.008, i * 0.03 + 0.008, -0.045 + Math.abs(i) * 0.008, i * 0.03, -0.012 + Math.abs(i) * 0.008]); }, { lw: 0.006 });
+    stroke(c, '#3a2a1a', 0.005, q => { q.moveTo(-0.1, -0.05); q.quadraticCurveTo(0, -0.025, 0.1, -0.05); });
     at('head');
-    orcHead(c, 0, -0.15, 0.078, { tusks: 0.8 });
-    paint(c, '#e8e4dc', q => { q.moveTo(-0.05, -0.1); q.quadraticCurveTo(-0.04, -0.01, -0.012, 0.03); q.lineTo(0.012, 0.03); q.quadraticCurveTo(0.04, -0.01, 0.05, -0.1); q.quadraticCurveTo(0, -0.085, -0.05, -0.1); q.closePath(); }, { lw: 0.012 });
-    // капюшон из волчьей шкуры
-    paint(c, '#8a8590', q => {
+    orcHead(c, 0, -0.15, 0.078, { tusks: 0.8, warpaint: 'rgba(240,238,228,0.75)' });
+    paint(c, BEARD_W, q => { q.moveTo(-0.05, -0.1); q.quadraticCurveTo(-0.04, -0.01, -0.012, 0.03); q.lineTo(0.012, 0.03); q.quadraticCurveTo(0.04, -0.01, 0.05, -0.1); q.quadraticCurveTo(0, -0.085, -0.05, -0.1); q.closePath(); }, { lw: 0.012 });
+    paint(c, BONE, q => sh.rrect(q, -0.014, -0.02, 0.014, -0.005, 0.004), { lw: 0.006, tex: false });
+    // капюшон из волчьей шкуры: уши, глаза, морда
+    paint(c, PELT, q => {
       q.moveTo(-0.095, -0.16); q.quadraticCurveTo(-0.1, -0.26, -0.06, -0.27); q.lineTo(-0.07, -0.34); q.lineTo(-0.02, -0.285);
       q.lineTo(0.02, -0.285); q.lineTo(0.07, -0.34); q.lineTo(0.06, -0.27); q.quadraticCurveTo(0.1, -0.26, 0.095, -0.16);
       q.quadraticCurveTo(0.06, -0.21, 0, -0.215); q.quadraticCurveTo(-0.06, -0.21, -0.095, -0.16); q.closePath();
     });
+    c.fillStyle = 'rgba(40,36,44,0.75)'; c.beginPath(); sh.poly(c, [-0.06, -0.285, -0.064, -0.323, -0.035, -0.29]); sh.poly(c, [0.06, -0.285, 0.064, -0.323, 0.035, -0.29]); c.fill();
+    c.fillStyle = OUT; c.beginPath(); sh.ell(c, -0.035, -0.245, 0.013, 0.006, 0.3); sh.ell(c, 0.035, -0.245, 0.013, 0.006, -0.3); c.fill();
+    c.fillStyle = 'rgba(255,200,60,0.7)'; c.beginPath(); sh.circle(c, -0.035, -0.245, 0.003); sh.circle(c, 0.035, -0.245, 0.003); c.fill();
     paint(c, '#55505a', q => sh.poly(q, [-0.05, -0.21, 0.05, -0.21, 0.0, -0.175]), { lw: 0.01 });
+    c.fillStyle = '#16141a'; c.beginPath(); sh.ell(c, 0, -0.185, 0.012, 0.007); c.fill();
   }
 
   function orcTower(c, o) {
@@ -160,11 +325,32 @@
     paint(c, WOOD, body);
     c.save(); c.beginPath(); body(c); c.clip();
     stroke(c, 'rgba(30,18,8,0.45)', 0.008, q => { for (let x = -0.18; x < 0.2; x += 0.05) sh.line(q, [x * 1.05, 0.36, x * 0.8, -0.13]); });
+    const nk = K.vis(c, 60, 110);
+    if (nk) { c.fillStyle = `rgba(30,20,12,${0.7 * nk})`; c.beginPath(); for (let x = -0.155; x < 0.17; x += 0.05) for (const y of [-0.08, 0.12, 0.29]) sh.circle(c, x * (1 + (y + 0.12) * 0.25) + 0.012, y, 0.0045); c.fill(); }
     c.restore();
-    paint(c, '#c2a06a', q => { sh.rect(q, -0.175, -0.01, 0.175, 0.02); sh.rect(q, -0.19, 0.2, 0.19, 0.23); }, { lw: 0.012 });
-    paint(c, '#2a1a10', q => { q.moveTo(-0.06, 0.345); q.lineTo(-0.06, 0.26); q.lineTo(0, 0.22); q.lineTo(0.06, 0.26); q.lineTo(0.06, 0.345); q.closePath(); });
+    // железные обручи с заклёпками
+    paint(c, IRON, q => { sh.rect(q, -0.175, -0.01, 0.175, 0.02); sh.rect(q, -0.19, 0.2, 0.19, 0.23); }, { lw: 0.012 });
+    for (let x = -0.15; x <= 0.151; x += 0.05) { K.rivet(c, x, 0.005, 0.006, '#9a979e'); K.rivet(c, x * 1.08, 0.215, 0.006, '#9a979e'); }
+    // дверь из досок с петлями
+    const door = q => { q.moveTo(-0.06, 0.345); q.lineTo(-0.06, 0.26); q.lineTo(0, 0.22); q.lineTo(0.06, 0.26); q.lineTo(0.06, 0.345); q.closePath(); };
+    paint(c, '#4a3420', door);
+    stroke(c, 'rgba(20,12,6,0.6)', 0.006, q => { sh.line(q, [-0.02, 0.235, -0.02, 0.345]); sh.line(q, [0.02, 0.235, 0.02, 0.345]); });
+    paint(c, IRON_D, q => { sh.rect(q, -0.058, 0.268, 0.03, 0.28); sh.rect(q, -0.058, 0.315, 0.03, 0.327); }, { lw: 0.006, tex: false });
+    // щиты по бокам
+    for (const [x, sg] of [[-0.125, -1], [0.125, 1]]) {
+      const sh0 = q => sh.circle(q, x, 0.09, 0.042);
+      paint(c, '#8a6236', sh0, { lw: 0.012 });
+      c.save(); c.beginPath(); sh0(c); c.clip();
+      paint(c, RED, q => sh.poly(q, [x - 0.06, 0.09 - sg * 0.025, x + 0.06, 0.09 + sg * 0.035, x + 0.06, 0.09 + sg * 0.055, x - 0.06, 0.09 - sg * 0.005]), { line: false, tex: false });
+      c.restore();
+      K.hem(c, sh0, IRON, 0.007, { lw: 0.012 });
+      K.rivet(c, x, 0.09, 0.012, '#9a979e');
+    }
+    // стяг с меткой когтей на перекладине
     paint(c, RED, q => sh.poly(q, [-0.07, -0.1, 0.07, -0.1, 0.075, 0.16, 0.04, 0.12, 0.0, 0.17, -0.04, 0.12, -0.075, 0.16]));
     paint(c, '#1a1210', q => { sh.poly(q, [-0.04, -0.04, -0.015, 0.08, -0.025, -0.04]); sh.poly(q, [0.0, -0.05, 0.012, 0.09, 0.012, -0.05]); sh.poly(q, [0.035, -0.04, 0.04, 0.08, 0.05, -0.04]); }, { line: false });
+    paint(c, '#5a3c22', q => sh.rrect(q, -0.085, -0.112, 0.085, -0.096, 0.006), { lw: 0.009 });
+    stroke(c, '#c9a86a', 0.006, q => { sh.line(q, [-0.06, -0.112, -0.052, -0.094]); sh.line(q, [0.052, -0.112, 0.06, -0.094]); });
     // настил и колья
     paint(c, BONE, q => {
       [-0.2, -0.12, -0.04, 0.04, 0.12, 0.2].forEach((x, i) => {
@@ -172,21 +358,35 @@
         sh.poly(q, [x - 0.02, -0.19, x + lean, -0.33 - (i % 2) * 0.03, x + 0.02, -0.19]);
       });
     }, { lw: 0.013 });
-    paint(c, '#5e4126', q => sh.rect(q, -0.23, -0.21, 0.23, -0.115));
+    const deck = q => sh.rect(q, -0.23, -0.21, 0.23, -0.115);
+    paint(c, '#5e4126', deck);
     stroke(c, 'rgba(30,18,8,0.5)', 0.008, q => { for (let x = -0.2; x < 0.23; x += 0.06) sh.line(q, [x, -0.205, x, -0.12]); });
-    // шатёр из шкур и череп-навершие
+    stroke(c, OUT, 0.016, q => { for (const x of [-0.17, 0.17]) sh.line(q, [x - 0.02, -0.19, x + 0.02, -0.18]); });
+    stroke(c, '#c9a86a', 0.008, q => { for (const x of [-0.17, 0.17]) { sh.line(q, [x - 0.02, -0.19, x + 0.02, -0.18]); sh.line(q, [x - 0.02, -0.175, x + 0.02, -0.165]); } });
+    // шатёр из шкур с заплатой и швами, череп-навершие
     at('roof');
-    paint(c, '#8a3a24', q => { q.moveTo(-0.17, -0.205); q.lineTo(-0.03, -0.39); q.lineTo(0.03, -0.39); q.lineTo(0.17, -0.205); q.closePath(); });
+    const tent = q => { q.moveTo(-0.17, -0.205); q.lineTo(-0.03, -0.39); q.lineTo(0.03, -0.39); q.lineTo(0.17, -0.205); q.closePath(); };
+    paint(c, '#8a3a24', tent);
     stroke(c, 'rgba(30,10,5,0.5)', 0.008, q => { sh.line(q, [-0.08, -0.21, -0.01, -0.38]); sh.line(q, [0.08, -0.21, 0.01, -0.38]); });
+    paint(c, '#a8664a', q => sh.poly(q, [0.04, -0.3, 0.085, -0.29, 0.1, -0.245, 0.05, -0.25]), { lw: 0.008 });
+    const tk = K.vis(c, 60, 120);
+    if (tk) {
+      c.save(); c.globalAlpha = tk; c.setLineDash([0.008, 0.007]);
+      stroke(c, '#e8d2a8', 0.004, q => { sh.line(q, [-0.07, -0.21, -0.005, -0.375]); sh.line(q, [0.07, -0.21, 0.005, -0.375]); sh.poly(q, [0.046, -0.293, 0.08, -0.285, 0.092, -0.25, 0.054, -0.255]); });
+      c.setLineDash([]); c.restore();
+    }
     K.horn(c, -0.03, -0.4, -1, 0.55); K.horn(c, 0.03, -0.4, 1, 0.55);
     c.save(); c.translate(0, -0.415); K.skull(c, 0.04); c.restore();
   }
 
   function warlock(c, o) {
     const ROBE = '#3a2030', TRIM = '#9a2a20';
-    // посох с огненным черепом
+    // посох с огненным черепом, обмотанный цепью
     at('handF', 'weapon');
     c.save(); c.translate(-0.205, 0.33); W.staff(c, 0.6, { wood: '#3b2a24', bend: 0.02 }); c.restore();
+    stroke(c, OUT, 0.012, q => { for (let yy = -0.24; yy < -0.15; yy += 0.02) sh.line(q, [-0.218, yy, -0.192, yy + 0.012]); });
+    stroke(c, '#8a8790', 0.006, q => { for (let yy = -0.24; yy < -0.15; yy += 0.02) sh.line(q, [-0.218, yy, -0.192, yy + 0.012]); });
+    paint(c, IRON_D, q => { sh.poly(q, [-0.225, -0.262, -0.255, -0.275, -0.225, -0.25]); sh.poly(q, [-0.185, -0.262, -0.155, -0.275, -0.185, -0.25]); }, { lw: 0.007 });
     glow(c, -0.205, -0.31, 0.12, FEL, 0.9);
     paint(c, FEL, q => { q.moveTo(-0.25, -0.3); q.quadraticCurveTo(-0.26, -0.37, -0.215, -0.42); q.quadraticCurveTo(-0.22, -0.37, -0.195, -0.36); q.quadraticCurveTo(-0.185, -0.4, -0.16, -0.41); q.quadraticCurveTo(-0.15, -0.34, -0.16, -0.3); q.closePath(); }, { lw: 0.01, line: '#1d5a12' });
     c.save(); c.translate(-0.205, -0.3); K.skull(c, 0.042, FEL); c.restore();
@@ -194,16 +394,36 @@
     at('head');
     paint(c, HAIR, q => { q.moveTo(-0.08, -0.2); q.quadraticCurveTo(-0.17, 0.0, -0.12, 0.12); q.lineTo(0.12, 0.12); q.quadraticCurveTo(0.17, 0.0, 0.08, -0.2); q.closePath(); });
     at('body');
-    paint(c, ROBE, q => sh.robe(q, 0.12, 0.25, -0.07, 0.35));
+    const robe = q => sh.robe(q, 0.12, 0.25, -0.07, 0.35);
+    paint(c, ROBE, robe);
+    K.hem(c, robe, TRIM, 0.016, { clip: q => sh.rect(q, -0.4, 0.29, 0.4, 0.5) });
     paint(c, TRIM, q => sh.poly(q, [-0.03, -0.06, 0.03, -0.06, 0.085, 0.345, -0.085, 0.345]), { lw: 0.016 });
     paint(c, '#1d1218', q => sh.poly(q, [-0.012, -0.03, 0.012, -0.03, 0.03, 0.34, -0.03, 0.34]), { line: false });
+    // светящиеся руны на кайме
+    const rk = K.vis(c, 55, 100);
+    if (rk) {
+      const runes = q => { for (const [x, y] of [[-0.05, 0.15], [0.05, 0.15], [-0.062, 0.22], [0.062, 0.22], [-0.072, 0.29], [0.072, 0.29], [-0.04, 0.1], [0.04, 0.1]]) { sh.line(q, [x - 0.007, y + 0.009, x, y - 0.011, x + 0.007, y + 0.009]); sh.line(q, [x - 0.004, y + 0.001, x + 0.004, y + 0.001]); } };
+      c.save(); c.globalAlpha = rk;
+      stroke(c, 'rgba(125,255,74,0.35)', 0.012, runes);
+      stroke(c, '#c8ff9a', 0.004, runes);
+      c.restore();
+    }
     P.belt(c, LEATHER, 0.07, 0.1, BONE);
     c.save(); c.translate(0.0, 0.07); K.skull(c, 0.028); c.restore();
+    // гримуар на цепи у бедра
+    stroke(c, '#8a8790', 0.005, q => { q.moveTo(-0.07, 0.085); q.quadraticCurveTo(-0.085, 0.1, -0.09, 0.115); });
+    paint(c, '#2a1a24', q => sh.rrect(q, -0.125, 0.112, -0.06, 0.18, 0.008), { lw: 0.01 });
+    paint(c, BONE, q => { for (const [x, y] of [[-0.121, 0.116], [-0.064, 0.116], [-0.121, 0.176], [-0.064, 0.176]]) sh.circle(q, x, y, 0.006); }, { lw: 0.004, tex: false });
+    glow(c, -0.0925, 0.146, 0.025, FEL, 0.8);
+    c.fillStyle = '#d8ffc0'; c.beginPath(); sh.ell(c, -0.0925, 0.146, 0.012, 0.006); c.fill();
+    c.fillStyle = OUT; c.beginPath(); sh.ell(c, -0.0925, 0.146, 0.003, 0.006); c.fill();
     at('armF');
     P.arm(c, ROBE, -0.11, -0.04, -0.2, 0.05, 0.05);
+    P.cuff(c, ROBE, -0.155, 0.005, -0.196, 0.046, 0.05, 0.08, TRIM);
     P.hand(c, SKIN, -0.205, 0.055, 0.03);
     at('armB');
     P.arm(c, ROBE, 0.11, -0.04, 0.19, -0.08, 0.05);
+    P.cuff(c, ROBE, 0.15, -0.06, 0.186, -0.078, 0.05, 0.08, TRIM);
     P.hand(c, SKIN, 0.195, -0.09, 0.03);
     glow(c, 0.2, -0.14, 0.075, FEL, 0.9);
     paint(c, '#d8ffc0', q => { q.moveTo(0.18, -0.11); q.quadraticCurveTo(0.17, -0.16, 0.2, -0.19); q.quadraticCurveTo(0.2, -0.15, 0.22, -0.14); q.quadraticCurveTo(0.225, -0.12, 0.21, -0.11); q.closePath(); }, { line: false });
@@ -211,44 +431,75 @@
     P.pauldron(c, IRON_D, -0.12, -0.075, 0.055, 2, BONE);
     P.pauldron(c, IRON_D, 0.12, -0.075, 0.055, 2, BONE);
     at('head');
-    orcHead(c, 0, -0.155, 0.075, { tusks: 0.55, glow: FEL });
+    // косы с костяными бусинами
+    for (const sg of [-1, 1]) {
+      K.limb(c, HAIR, 0.022, [sg * 0.07, -0.15, sg * 0.085, -0.08, sg * 0.08, 0.0]);
+      paint(c, BONE, q => { sh.rrect(q, sg * 0.085 - 0.014, -0.075, sg * 0.085 + 0.014, -0.058, 0.005); sh.rrect(q, sg * 0.08 - 0.013, -0.02, sg * 0.08 + 0.013, -0.004, 0.005); }, { lw: 0.006, tex: false });
+    }
+    orcHead(c, 0, -0.155, 0.075, { tusks: 0.55, glow: FEL, rings: true });
     // рогатый венец
     K.horn(c, -0.055, -0.22, -1, 1.05); K.horn(c, 0.055, -0.22, 1, 1.05);
     paint(c, IRON_D, q => { q.moveTo(-0.075, -0.2); q.quadraticCurveTo(0, -0.255, 0.075, -0.2); q.lineTo(0.07, -0.18); q.quadraticCurveTo(0, -0.23, -0.07, -0.18); q.closePath(); }, { lw: 0.012 });
-    paint(c, FEL, q => sh.poly(q, [0, -0.27, 0.018, -0.235, 0, -0.21, -0.018, -0.235]), { lw: 0.01 });
+    for (const x of [-0.045, 0.045]) K.rivet(c, x, -0.208, 0.0055, '#9a979e');
+    glow(c, 0, -0.24, 0.035, FEL, 0.7);
+    paint(c, FEL, q => sh.poly(q, [0, -0.27, 0.018, -0.235, 0, -0.21, -0.018, -0.235]), { lw: 0.01, mat: 'metal', tex: false });
   }
 
   function chieftain(c, o) {
+    const CLOAK = '#77727c';
     at('body');
-    paint(c, '#77727c', q => sh.robe(q, 0.18, 0.3, -0.085, 0.35));
-    P.legs(c, LEATHER, FUR, { w: 0.068 });
+    paint(c, CLOAK, q => sh.robe(q, 0.18, 0.3, -0.085, 0.35));
+    P.legs(c, LEATHER, FUR, { w: 0.068, extra: (q, x0, x1) => { paint(q, LEATHER_L, r => sh.rect(r, x0 - 0.012, 0.293, x1 + 0.012, 0.309), { lw: 0.008, tex: false }); paint(q, IRON, r => sh.ell(r, (x0 + x1) / 2, 0.235, 0.036, 0.026), { lw: 0.011 }); K.rivet(q, (x0 + x1) / 2, 0.235, 0.007, '#9a979e'); } });
     at('body');
-    paint(c, RED, q => sh.poly(q, [-0.08, 0.1, 0.08, 0.1, 0.07, 0.31, 0, 0.27, -0.07, 0.31]));
+    // набедренная повязка с узором
+    const loin = q => sh.poly(q, [-0.08, 0.1, 0.08, 0.1, 0.07, 0.31, 0.05, 0.29, 0.03, 0.305, 0, 0.27, -0.03, 0.305, -0.05, 0.29, -0.07, 0.31]);
+    paint(c, RED, loin);
+    stroke(c, 'rgba(40,8,4,0.6)', 0.01, q => { sh.line(q, [-0.075, 0.15, 0.075, 0.15]); q.moveTo(-0.05, 0.2); q.lineTo(0, 0.24); q.lineTo(0.05, 0.2); });
+    // кираса: пластины, заклёпки, боевая раскраска
     paint(c, IRON_D, q => sh.torso(q, 0.17, 0.13, -0.085, 0.14));
+    stroke(c, 'rgba(10,10,14,0.55)', 0.009, q => { q.moveTo(-0.15, 0.065); q.quadraticCurveTo(0, 0.09, 0.15, 0.065); });
+    stroke(c, 'rgba(200,200,210,0.35)', 0.004, q => { q.moveTo(-0.15, 0.073); q.quadraticCurveTo(0, 0.098, 0.15, 0.073); });
     stroke(c, RED, 0.014, q => { sh.line(q, [-0.12, -0.04, 0, 0.03, 0.12, -0.04]); sh.line(q, [-0.1, 0.03, 0, 0.09, 0.1, 0.03]); });
+    for (const [x, y] of [[-0.14, -0.06], [0.14, -0.06], [-0.143, 0.01], [0.143, 0.01], [-0.135, 0.1], [0.135, 0.1]]) K.rivet(c, x, y, 0.007, '#9a979e');
     P.belt(c, LEATHER_L, 0.13, 0.13);
+    for (const x of [-0.1, -0.065, 0.065, 0.1]) K.rivet(c, x, 0.13, 0.0075, '#9a979e');
     c.save(); c.translate(0, 0.125); K.skull(c, 0.034); c.restore();
     at('handF', 'weapon');
     if (!o.bare) { c.save(); c.translate(-0.23, 0.1); c.rotate(-0.1); W.axe(c, 0.45, AXE2); c.restore(); }
     at('armF');
     P.arm(c, SKIN, -0.17, -0.05, -0.23, 0.095, 0.07);
+    stroke(c, 'rgba(225,255,175,0.3)', 0.012, q => { q.moveTo(-0.18, -0.045); q.quadraticCurveTo(-0.2, -0.02, -0.198, 0.0); });
     paint(c, IRON, q => sh.rrect(q, -0.265, 0.02, -0.19, 0.07, 0.012), { lw: 0.012 });
+    paint(c, BONE, q => sh.poly(q, [-0.265, 0.03, -0.29, 0.045, -0.265, 0.058]), { lw: 0.007 });
+    for (const x of [-0.245, -0.21]) K.rivet(c, x, 0.045, 0.007, '#9a979e');
     P.hand(c, SKIN, -0.23, 0.1, 0.036);
     at('armB');
     P.arm(c, SKIN, 0.17, -0.05, 0.2, 0.1, 0.07);
     paint(c, IRON, q => sh.rrect(q, 0.16, 0.03, 0.235, 0.08, 0.012), { lw: 0.012 });
+    paint(c, BONE, q => sh.poly(q, [0.235, 0.04, 0.26, 0.055, 0.235, 0.068]), { lw: 0.007 });
+    for (const x of [0.18, 0.215]) K.rivet(c, x, 0.055, 0.007, '#9a979e');
     P.hand(c, SKIN, 0.2, 0.105, 0.036);
     at('body');
+    // меховая мантия на плечах
+    paint(c, FUR, q => {
+      q.moveTo(-0.21, -0.085); q.quadraticCurveTo(0, -0.15, 0.21, -0.085);
+      for (let i = 0, x = 0.21; x >= -0.211; x -= 0.03, i++) q.lineTo(x, -0.06 + 0.035 * (1 - (x / 0.21) * (x / 0.21)) + (i % 2 ? 0.018 : 0));
+      q.closePath();
+    }, { lw: 0.012 });
     P.pauldron(c, IRON, -0.18, -0.085, 0.085, 3, BONE);
     P.pauldron(c, IRON, 0.18, -0.085, 0.085, 3, BONE);
     at('head');
-    orcHead(c, 0, -0.16, 0.09);
+    orcHead(c, 0, -0.16, 0.09, { rings: true, warpaint: 'rgba(25,20,20,0.6)' });
     paint(c, HAIR, q => { q.moveTo(-0.04, -0.07); q.quadraticCurveTo(-0.03, 0.0, 0, 0.02); q.quadraticCurveTo(0.03, 0.0, 0.04, -0.07); q.closePath(); }, { lw: 0.012 });
-    // рогатый шлем-корона
+    paint(c, IRON, q => sh.rrect(q, -0.02, -0.03, 0.02, -0.012, 0.005), { lw: 0.007, tex: false });
+    // рогатый шлем-корона: обод с заклёпками, наносник, камень
     K.horn(c, -0.08, -0.22, -1, 1.15); K.horn(c, 0.08, -0.22, 1, 1.15);
     paint(c, IRON, q => { q.moveTo(-0.098, -0.18); q.quadraticCurveTo(-0.1, -0.27, 0, -0.275); q.quadraticCurveTo(0.1, -0.27, 0.098, -0.18); q.quadraticCurveTo(0, -0.2, -0.098, -0.18); q.closePath(); });
+    stroke(c, 'rgba(10,10,14,0.5)', 0.008, q => { q.moveTo(-0.096, -0.2); q.quadraticCurveTo(0, -0.222, 0.096, -0.2); });
+    for (const x of [-0.075, -0.04, 0.04, 0.075]) K.rivet(c, x, -0.2 - (0.096 - Math.abs(x)) * 0.2, 0.006, '#9a979e');
     paint(c, BONE, q => { [-0.06, -0.02, 0.02, 0.06].forEach((x, i) => sh.poly(q, [x - 0.016, -0.265 + Math.abs(x) * 0.3, x, -0.33 + Math.abs(x) * 0.5 - (i === 1 || i === 2 ? 0.02 : 0), x + 0.016, -0.265 + Math.abs(x) * 0.3])); }, { lw: 0.011 });
-    paint(c, RED, q => sh.circle(q, 0, -0.215, 0.016), { lw: 0.01 });
+    paint(c, IRON, q => { q.moveTo(-0.011, -0.205); q.lineTo(0.011, -0.205); q.lineTo(0.008, -0.158); q.lineTo(0, -0.15); q.lineTo(-0.008, -0.158); q.closePath(); }, { lw: 0.009 });
+    paint(c, RED, q => sh.circle(q, 0, -0.215, 0.016), { lw: 0.01, mat: 'metal', tex: false, bevel: 0.006 });
   }
 
   function drawBoulder(c, r, fire) {

@@ -81,26 +81,375 @@
   };
 
   /* ------------------------------ Заливка ------------------------------ */
-  function grad(c, col) {
-    const g = c.createLinearGradient(-0.3, -0.46, 0.3, 0.42);
-    g.addColorStop(0, tone(col, 0.38)); g.addColorStop(0.5, col); g.addColorStop(1, tone(col, -0.42));
+  /*
+   *  Каждая деталь освещена сама по себе (свет сверху-слева на экране):
+   *  светлая кромка, объёмный перелив, тень и тонкий рефлекс по дальнему краю.
+   *  Материал детали задаёт перелив и фактуру. Он берётся из paint(..., { mat })
+   *  или по цвету: K.mat('#c3cbd5', 'metal') — все детали этого цвета стальные.
+   *    plain   — крашеное (по умолчанию);  metal — блеск, линия горизонта, блик;
+   *    cloth   — складки;                  leather — пятна и строчка;
+   *    wood    — волокна;                  fur — ворс;   hair — пряди и блик;
+   *    skin    — мягкий объём, тёплый рефлекс;           mail — кольчуга;
+ *    stone   — крапины и трещины;                      leaves — листва.
+   *  Мелкая фактура проявляется, когда фигура крупная (K.vis): на доске она
+   *  почти не видна, при наезде камеры и в просмотре фигур — видна.
+   */
+  const MATS = {};
+  /** Назначить материал цвету (или списку цветов). */
+  function mat(cols, kind) { [].concat(cols).forEach(h => { MATS[String(h).toLowerCase()] = kind; }); }
+
+  // Рамка контура: build() выполняется на «записывающем» объекте (контрольные точки дают запас).
+  const BOX = {
+    m: null, st: [], x0: 0, y0: 0, x1: 0, y1: 0,
+    p(x, y) {
+      const m = this.m, X = m[0] * x + m[2] * y + m[4], Y = m[1] * x + m[3] * y + m[5];
+      if (X < this.x0) this.x0 = X; if (X > this.x1) this.x1 = X;
+      if (Y < this.y0) this.y0 = Y; if (Y > this.y1) this.y1 = Y;
+    },
+    moveTo(x, y) { this.p(x, y); }, lineTo(x, y) { this.p(x, y); },
+    quadraticCurveTo(a, b, x, y) { this.p(a, b); this.p(x, y); },
+    bezierCurveTo(a, b, c, d, x, y) { this.p(a, b); this.p(c, d); this.p(x, y); },
+    arc(x, y, r) { this.p(x - r, y - r); this.p(x + r, y + r); },
+    arcTo(a, b, x, y) { this.p(a, b); this.p(x, y); },
+    ellipse(x, y, rx, ry) { const r = Math.max(rx, ry); this.p(x - r, y - r); this.p(x + r, y + r); },
+    rect(x, y, w, h) { this.p(x, y); this.p(x + w, y + h); },
+    closePath() {}, beginPath() {},
+    save() { this.st.push(this.m); }, restore() { if (this.st.length) this.m = this.st.pop(); },
+    translate(x, y) { this.m = mul(this.m, [1, 0, 0, 1, x, y]); },
+    rotate(a) { const cs = Math.cos(a), sn = Math.sin(a); this.m = mul(this.m, [cs, sn, -sn, cs, 0, 0]); },
+    scale(x, y) { this.m = mul(this.m, [x, 0, 0, y, 0, 0]); }
+  };
+  function bbox(build) {
+    BOX.m = [1, 0, 0, 1, 0, 0]; BOX.st.length = 0;
+    BOX.x0 = BOX.y0 = Infinity; BOX.x1 = BOX.y1 = -Infinity;
+    build(BOX);
+    return BOX.x1 >= BOX.x0 ? [BOX.x0, BOX.y0, BOX.x1, BOX.y1] : null;
+  }
+  /** Пикселей на единицу рисунка (с учётом масштаба холста). Кукла рисуется с запасом
+   *  разрешения (RIG_RES), но детали в ней должны быть такими же, как на доске: PPU_K. */
+  let PPU_K = 1;
+  function ppu(c) { const m = c.getTransform(); return Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) * PPU_K; }
+  /** Толщина контура: на крупной фигуре не толще ~2.2 px, но не тоньше 55% от заданной. */
+  function olw(c, lw) { return Math.max(lw * 0.55, Math.min(lw, 2.2 / ppu(c))); }
+  /** Видимость мелкой детали: 0, пока единица рисунка меньше lo пикселей, 1 — от hi. */
+  function vis(c, lo, hi) { return Math.max(0, Math.min(1, (ppu(c) - lo) / ((hi || lo * 1.6) - lo))); }
+  /** Направление «от света» (вниз-вправо на экране) в координатах рисунка. */
+  function away(c) {
+    const h = LC.Gfx.lightShift(c, 1);
+    if (!h) return [0.62, 0.78];
+    const l = Math.hypot(h[0], h[1]) || 1;
+    return [h[0] / l, h[1] / l];
+  }
+  /** Детерминированный генератор случайных чисел (одна и та же деталь — одна и та же фактура). */
+  function rng(seed) {
+    let s = (Math.abs(Math.round(seed * 1e5)) % 2147483646) + 1;
+    return () => (s = s * 16807 % 2147483647) / 2147483647;
+  }
+  const seedOf = b => b[0] * 3.1 + b[1] * 7.7 + b[2] * 1.3 + b[3] * 5.9;
+
+  // Перелив материала: [доля, светлее(+)/темнее(−)] вдоль направления света.
+  const RAMP = {
+    plain: [[0, 0.34], [0.45, 0], [1, -0.42]],
+    cloth: [[0, 0.24], [0.5, 0], [1, -0.44]],
+    leather: [[0, 0.28], [0.5, 0], [1, -0.45]],
+    wood: [[0, 0.26], [0.5, 0], [1, -0.42]],
+    fur: [[0, 0.3], [0.55, 0], [1, -0.4]],
+    hair: [[0, 0.32], [0.5, 0], [1, -0.42]],
+    skin: [[0, 0.26], [0.55, 0.02], [1, -0.3]],
+    metal: [[0, 0.62], [0.2, 0.34], [0.43, 0.04], [0.5, -0.34], [0.6, -0.06], [0.84, -0.24], [1, -0.52]],
+    mail: [[0, 0.3], [0.5, -0.1], [1, -0.48]],
+    stone: [[0, 0.22], [0.5, 0], [1, -0.38]],
+    leaves: [[0, 0.3], [0.5, 0], [1, -0.42]]
+  };
+  // Кромки: свет со стороны света, тень и рефлекс по дальнему краю.
+  const EDGE = {
+    plain: { rim: 'rgba(255,244,226,0.2)' },
+    cloth: { rim: 'rgba(255,250,240,0.14)', light: 'rgba(255,250,235,0.24)' },
+    leather: { rim: 'rgba(255,214,170,0.2)' },
+    wood: { rim: 'rgba(255,214,170,0.18)' },
+    fur: { rim: 'rgba(255,240,220,0.22)' },
+    hair: { rim: 'rgba(255,248,230,0.3)' },
+    skin: { rim: 'rgba(255,170,130,0.34)', dark: 'rgba(90,20,10,0.24)' },
+    metal: { rim: 'rgba(214,234,255,0.6)', light: 'rgba(255,255,255,0.5)', dark: 'rgba(5,8,16,0.34)' },
+    mail: { rim: 'rgba(214,234,255,0.4)' },
+    stone: { rim: 'rgba(255,240,220,0.16)' },
+    leaves: { rim: 'rgba(230,255,200,0.22)' }
+  };
+  function ramp(c, col, b, u, kind) {
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const e = Math.abs(u[0]) * (b[2] - b[0]) / 2 + Math.abs(u[1]) * (b[3] - b[1]) / 2 || 0.01;
+    const g = c.createLinearGradient(cx - u[0] * e, cy - u[1] * e, cx + u[0] * e, cy + u[1] * e);
+    for (const [t, k] of RAMP[kind] || RAMP.plain) g.addColorStop(t, k ? tone(col, k) : col);
     return g;
   }
+  function shiftedPath(c, build, h, k) {
+    c.beginPath();
+    c.save(); c.translate(h[0] * k, h[1] * k); build(c); c.restore();
+  }
+  /** Кромки детали: светлая (d), тень (d) и рефлекс (0.4·d) по дальнему краю. */
+  function edges(c, build, fill, rule, d, E) {
+    const h = LC.Gfx.lightShift(c, d), r = LC.Gfx.lightShift(c, d * 0.4), h2 = LC.Gfx.lightShift(c, d * 1.4);
+    if (!h) return;
+    c.save();
+    c.beginPath(); build(c); c.clip(rule);
+    c.fillStyle = E.light || LC.Gfx.LIGHT; c.beginPath(); build(c); c.fill(rule);
+    shiftedPath(c, build, h, 1); c.clip(rule);
+    c.fillStyle = fill; c.beginPath(); build(c); c.fill(rule);
+    c.fillStyle = E.rim; c.fill(rule);
+    shiftedPath(c, build, r, -1); c.clip(rule);
+    c.fillStyle = fill; c.beginPath(); build(c); c.fill(rule);
+    c.fillStyle = E.dark || LC.Gfx.DARK; c.fill(rule);
+    shiftedPath(c, build, h2, -1); c.clip(rule);
+    c.fillStyle = fill; c.beginPath(); build(c); c.fill(rule);
+    c.restore();
+  }
+  /** Общий свет фигуры: сверху-слева светлее, у земли — тень от соседей. */
+  function ambient(c, rule, build) {
+    const g = c.createLinearGradient(-0.3, -0.46, 0.3, 0.42);
+    g.addColorStop(0, 'rgba(255,248,230,0.12)'); g.addColorStop(0.5, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(12,6,0,0.26)');
+    c.fillStyle = g; c.beginPath(); build(c); c.fill(rule);
+    const a = c.createLinearGradient(0, 0.17, 0, 0.35);
+    a.addColorStop(0, 'rgba(12,6,0,0)'); a.addColorStop(1, 'rgba(12,6,0,0.3)');
+    c.fillStyle = a; c.fill(rule);
+  }
+
+  /* Фактуры (рисуются внутри детали, контур уже обрезан). */
+  const TEX = {
+    metal(c, b, u, col) {
+      const w = b[2] - b[0], h = b[3] - b[1], m = Math.min(w, h);
+      const x = (b[0] + b[2]) / 2 - u[0] * w * 0.26, y = (b[1] + b[3]) / 2 - u[1] * h * 0.26;
+      const g = c.createRadialGradient(x, y, 0, x, y, Math.max(0.006, m * 0.42));
+      g.addColorStop(0, 'rgba(255,255,255,0.75)'); g.addColorStop(0.35, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(b[0], b[1], w, h);
+      const k = vis(c, 110, 200);
+      if (k && m > 0.07) { // царапины
+        const R = rng(seedOf(b));
+        c.strokeStyle = `rgba(255,255,255,${0.35 * k})`; c.lineWidth = 0.0035; c.lineCap = 'round';
+        c.beginPath();
+        for (let i = 0; i < 3; i++) {
+          const sx = b[0] + w * (0.15 + R() * 0.7), sy = b[1] + h * (0.2 + R() * 0.6), an = R() * PI, l = m * (0.15 + R() * 0.2);
+          c.moveTo(sx, sy); c.lineTo(sx + Math.cos(an) * l, sy + Math.sin(an) * l);
+        }
+        c.stroke();
+      }
+    },
+    cloth(c, b, u, col) {
+      const w = b[2] - b[0], h = b[3] - b[1];
+      const k = vis(c, 45, 90);
+      if (!k || h < 0.05 || w < 0.035) return;
+      const R = rng(seedOf(b)), n = Math.max(2, Math.round(w / 0.045)), cx = (b[0] + b[2]) / 2;
+      const lw = Math.min(0.02, w / n * 0.42), dk = tone(col, -0.7);
+      c.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const x = b[0] + w * (i + 0.5 + (R() - 0.5) * 0.5) / n;
+        const top = b[1] + h * (0.08 + R() * 0.32), bot = b[3] + 0.01;
+        const sway = (R() - 0.5) * w * 0.1, spread = (x - cx) * 0.22;
+        const f = q => { q.moveTo(x, top); q.quadraticCurveTo(x + sway, (top + bot) / 2, x + spread + sway * 0.5, bot); };
+        stroke(c, rgba(dk, 0.2 * k), lw, f);
+        c.save(); c.translate(-u[0] * lw * 0.9, -u[1] * lw * 0.9);
+        stroke(c, `rgba(255,252,240,${0.13 * k})`, lw * 0.45, f);
+        c.restore();
+      }
+    },
+    leather(c, b, u, col, build) {
+      const w = b[2] - b[0], h = b[3] - b[1], m = Math.min(w, h);
+      const k = vis(c, 70, 140);
+      if (!k) return;
+      const R = rng(seedOf(b)), n = Math.min(8, 2 + Math.round(w * h / 0.002));
+      for (let i = 0; i < n; i++) {
+        const x = b[0] + R() * w, y = b[1] + R() * h, r = m * (0.25 + R() * 0.4);
+        const g = c.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, R() < 0.6 ? `rgba(20,8,0,${0.14 * k})` : `rgba(255,230,200,${0.1 * k})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+      const s = vis(c, 130, 220);
+      if (s && m > 0.045) { // строчка
+        const ins = 0.011, cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+        c.save(); c.translate(cx, cy); c.scale(1 - 2 * ins / w, 1 - 2 * ins / h); c.translate(-cx, -cy);
+        c.beginPath(); build(c); c.restore();
+        c.setLineDash([0.01, 0.008]); c.strokeStyle = rgba(tone(col, 0.5), 0.75 * s); c.lineWidth = 0.0045; c.stroke(); c.setLineDash([]);
+      }
+    },
+    wood(c, b, u, col) {
+      const w = b[2] - b[0], h = b[3] - b[1], k = vis(c, 70, 140);
+      if (!k) return;
+      const vert = h >= w, L = vert ? h : w, T = vert ? w : h;
+      const R = rng(seedOf(b)), n = Math.max(2, Math.min(10, Math.round(T / 0.012)));
+      c.strokeStyle = rgba(tone(col, -0.65), 0.32 * k); c.lineWidth = 0.004; c.lineCap = 'round';
+      c.beginPath();
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5 + (R() - 0.5) * 0.6) / n, a = T * 0.06 * (R() + 0.3), ph = R() * 6;
+        for (let j = 0; j <= 8; j++) {
+          const s = j / 8, off = Math.sin(ph + s * 9) * a;
+          const x = vert ? b[0] + T * t + off : b[0] + L * s, y = vert ? b[1] + L * s : b[1] + T * t + off;
+          if (j) c.lineTo(x, y); else c.moveTo(x, y);
+        }
+      }
+      c.stroke();
+    },
+    fur(c, b, u, col) {
+      const w = b[2] - b[0], h = b[3] - b[1], k = vis(c, 60, 120);
+      if (!k) return;
+      const R = rng(seedOf(b)), n = Math.min(120, Math.round(w * h / 0.00018));
+      c.lineWidth = 0.0055; c.lineCap = 'round';
+      for (const [cl, al] of [[tone(col, -0.55), 0.4], [tone(col, 0.4), 0.38]]) {
+        c.strokeStyle = rgba(cl, al * k); c.beginPath();
+        for (let i = 0; i < n / 2; i++) {
+          const x = b[0] + R() * w, y = b[1] + R() * h, an = PI / 2 + (R() - 0.5) * 0.9, l = 0.014 + R() * 0.016;
+          c.moveTo(x, y); c.lineTo(x + Math.cos(an) * l, y + Math.sin(an) * l);
+        }
+        c.stroke();
+      }
+    },
+    hair(c, b, u, col) {
+      const w = b[2] - b[0], h = b[3] - b[1], k = vis(c, 55, 110);
+      // блик-полоса поперёк прядей
+      const g = c.createLinearGradient(0, b[1], 0, b[3]);
+      g.addColorStop(0.12, 'rgba(255,255,255,0)'); g.addColorStop(0.27, 'rgba(255,252,240,0.26)'); g.addColorStop(0.42, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(b[0], b[1], w, h);
+      if (!k) return;
+      const R = rng(seedOf(b)), n = Math.max(3, Math.min(16, Math.round(w / 0.011)));
+      c.lineCap = 'round';
+      for (const [cl, al, lw] of [[tone(col, -0.6), 0.4, 0.005], [tone(col, 0.5), 0.35, 0.0035]]) {
+        c.strokeStyle = rgba(cl, al * k); c.lineWidth = lw; c.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = b[0] + w * (i + R()) / n, bend = (x - (b[0] + b[2]) / 2) * 0.35;
+          c.moveTo(x - bend * 0.6, b[1]); c.quadraticCurveTo(x + bend * 0.3, b[1] + h * 0.5, x + bend, b[3]);
+        }
+        c.stroke();
+      }
+    },
+    skin(c, b, u) {
+      const w = b[2] - b[0], h = b[3] - b[1], m = Math.min(w, h);
+      const x = (b[0] + b[2]) / 2 - u[0] * w * 0.22, y = (b[1] + b[3]) / 2 - u[1] * h * 0.22;
+      const g = c.createRadialGradient(x, y, 0, x, y, Math.max(0.006, m * 0.5));
+      g.addColorStop(0, 'rgba(255,248,236,0.26)'); g.addColorStop(1, 'rgba(255,248,236,0)');
+      c.fillStyle = g; c.fillRect(b[0], b[1], w, h);
+    },
+    mail(c, b, u, col) {
+      const k = vis(c, 70, 130);
+      if (!k) return;
+      const s = 0.016, dk = rgba(tone(col, -0.72), 0.55 * k), lt = rgba(tone(col, 0.6), 0.5 * k);
+      c.lineWidth = 0.0042;
+      for (const [cl, a0, a1, dy] of [[dk, 0.1, PI - 0.1, 0], [lt, PI + 0.5, PI * 2 - 0.5, 0.002]]) {
+        c.strokeStyle = cl; c.beginPath();
+        let row = 0;
+        for (let y = b[1]; y < b[3] + s; y += s * 0.72, row++) {
+          for (let x = b[0] + (row % 2 ? s / 2 : 0); x < b[2] + s; x += s) {
+            c.moveTo(x + Math.cos(a0) * s * 0.5, y + dy + Math.sin(a0) * s * 0.5); c.arc(x, y + dy, s * 0.5, a0, a1);
+          }
+        }
+        c.stroke();
+      }
+    },
+    stone(c, b, u, col) {
+      const w = b[2] - b[0], h = b[3] - b[1], k = vis(c, 55, 110);
+      if (!k) return;
+      const R = rng(seedOf(b)), n = Math.min(110, Math.round(w * h / 0.0004));
+      for (const [cl, al] of [[tone(col, -0.6), 0.3], [tone(col, 0.55), 0.38]]) {
+        c.fillStyle = rgba(cl, al * k); c.beginPath();
+        for (let i = 0; i < n / 2; i++) { const x = b[0] + R() * w, y = b[1] + R() * h, r = 0.002 + R() * 0.0035; c.moveTo(x + r, y); c.arc(x, y, r, 0, PI * 2); }
+        c.fill();
+      }
+      if (w * h > 0.012) { // трещины
+        c.strokeStyle = rgba(tone(col, -0.7), 0.45 * k); c.lineWidth = 0.004; c.lineCap = 'round'; c.beginPath();
+        for (let i = 0; i < 2; i++) {
+          let x = b[0] + w * (0.2 + R() * 0.6), y = b[1] + h * (0.15 + R() * 0.6);
+          c.moveTo(x, y);
+          for (let j = 0; j < 3; j++) { x += (R() - 0.5) * 0.04; y += 0.012 + R() * 0.018; c.lineTo(x, y); }
+        }
+        c.stroke();
+      }
+    },
+    leaves(c, b, u, col) {
+      const w = b[2] - b[0], h = b[3] - b[1], k = vis(c, 40, 80);
+      if (!k) return;
+      const R = rng(seedOf(b)), n = Math.min(90, Math.round(w * h / 0.0009));
+      for (const [cl, al] of [[tone(col, -0.5), 0.42], [tone(col, 0.5), 0.38]]) {
+        c.fillStyle = rgba(cl, al * k); c.beginPath();
+        for (let i = 0; i < n / 2; i++) {
+          const x = b[0] + R() * w, y = b[1] + R() * h, an = R() * PI * 2, l = 0.018 + R() * 0.014, wd = l * 0.34;
+          const cx = Math.cos(an), cy = Math.sin(an);
+          c.moveTo(x, y);
+          c.quadraticCurveTo(x + cx * l / 2 - cy * wd, y + cy * l / 2 + cx * wd, x + cx * l, y + cy * l);
+          c.quadraticCurveTo(x + cx * l / 2 + cy * wd, y + cy * l / 2 - cx * wd, x, y);
+        }
+        c.fill();
+      }
+    }
+  };
+
   /** Залить контур с объёмной заливкой и обвести.
-   *  o: flat, line (цвет или false), lw, evenodd, bevel (false — без кромок света/тени, число — ширина). */
+   *  o: mat (материал), flat, line (цвет или false), lw, evenodd,
+   *     bevel (false — без кромок света/тени, число — ширина), tex (false — без фактуры). */
   function paint(c, col, build, o) {
     o = o || {};
     const rule = o.evenodd ? 'evenodd' : 'nonzero';
     const flat = o.flat || col[0] !== '#';
-    const fill = flat ? col : grad(c, col);
-    c.beginPath(); build(c);
-    c.fillStyle = fill;
-    c.fill(rule);
-    if (!flat && o.bevel !== false && K.bevel) {
-      LC.Gfx.bevel(c, build, fill, { rule, d: typeof o.bevel === 'number' ? o.bevel : 0.02 });
+    if (flat) {
+      c.beginPath(); build(c);
+      c.fillStyle = col; c.fill(rule);
+    } else {
+      const kind = o.mat || MATS[col.toLowerCase()] || 'plain';
+      const b = bbox(build) || [-0.5, -0.5, 0.5, 0.5], u = away(c);
+      const fill = ramp(c, col, b, u, kind);
+      c.beginPath(); build(c);
+      c.fillStyle = fill; c.fill(rule);
+      if (o.bevel !== false && K.bevel) {
+        edges(c, build, fill, rule, typeof o.bevel === 'number' ? o.bevel : 0.02, EDGE[kind] || EDGE.plain);
+        c.save();
+        c.beginPath(); build(c); c.clip(rule);
+        if (o.tex !== false && TEX[kind]) TEX[kind](c, b, u, col, build);
+        ambient(c, rule, build);
+        c.restore();
+      }
       c.beginPath(); build(c);
     }
-    if (o.line !== false) { c.strokeStyle = o.line || OUT; c.lineWidth = o.lw || LW; c.stroke(); }
+    if (o.line !== false) { c.strokeStyle = o.line || OUT; c.lineWidth = olw(c, o.lw || LW); c.stroke(); }
+  }
+  /** Заклёпка (полусфера с бликом). */
+  function rivet(c, x, y, r, col) {
+    paint(c, col || '#c9d0d8', q => sh.circle(q, x, y, r), { lw: Math.min(0.008, r * 0.7), mat: 'metal', tex: false, bevel: r * 0.4 });
+  }
+  /** Кайма по краю детали: полоса ширины w внутри контура (золотой кант, мех по краю).
+   *  o.clip(q) — где кайма есть (например, только снизу), o.mat — материал каймы. */
+  function hem(c, build, col, w, o) {
+    o = o || {};
+    const rule = o.evenodd ? 'evenodd' : 'nonzero';
+    c.save();
+    c.beginPath(); build(c); c.clip(rule);
+    if (o.clip) { c.beginPath(); o.clip(c); c.clip(); }
+    const kind = o.mat || MATS[col.toLowerCase()] || 'plain', b = bbox(build) || [-0.5, -0.5, 0.5, 0.5];
+    stroke(c, OUT, w * 2 + olw(c, LW) * 0.9, build);
+    stroke(c, ramp(c, col, b, away(c), kind), w * 2, build);
+    stroke(c, rgba(tone(col, 0.6), 0.5), w * 0.5, build);
+    c.restore();
+    c.beginPath(); build(c); c.strokeStyle = OUT; c.lineWidth = olw(c, o.lw || LW); c.stroke();
+  }
+  /** Кладка внутри контура: rows — y рядов (сверху вниз), bw — длина камня.
+   *  Камни чуть разного тона, швы утоплены (тёмная линия и светлая нижняя кромка). */
+  function masonry(c, build, rows, bw, col, o) {
+    o = o || {};
+    const b = bbox(build);
+    if (!b) return;
+    const R = rng(seedOf(b) + 1), k = vis(c, 40, 80);
+    c.save(); c.beginPath(); build(c); c.clip();
+    for (let i = 0; i < rows.length - 1; i++) {
+      for (let x = b[0] - bw + (i % 2) * bw / 2; x < b[2]; x += bw) {
+        const t = (R() - 0.5) * (o.vary || 0.5);
+        c.fillStyle = t > 0 ? `rgba(255,248,230,${t * 0.6})` : `rgba(40,25,10,${-t * 0.6})`;
+        c.fillRect(x, rows[i], bw, rows[i + 1] - rows[i]);
+      }
+    }
+    const seams = q => {
+      for (let i = 0; i < rows.length - 1; i++) {
+        q.moveTo(b[0] - 0.1, rows[i]); q.lineTo(b[2] + 0.1, rows[i]);
+        for (let x = b[0] - bw + (i % 2) * bw / 2; x < b[2]; x += bw) { q.moveTo(x, rows[i]); q.lineTo(x, rows[i + 1]); }
+      }
+    };
+    stroke(c, rgba(tone(col, -0.72), 0.6), o.w || 0.008, seams);
+    if (k) { c.save(); c.translate(0.003, 0.005); stroke(c, `rgba(255,250,235,${0.4 * k})`, 0.0035, seams); c.restore(); }
+    c.restore();
   }
   function stroke(c, col, w, build) {
     c.beginPath(); build(c);
@@ -110,14 +459,20 @@
   /** Толстая линия с контуром (руки, ноги, древки). */
   function limb(c, col, w, pts) {
     const b = x => sh.line(x, pts);
-    stroke(c, OUT, w + LW * 1.6, b);
+    stroke(c, OUT, w + olw(c, LW) * 1.6, b);
     stroke(c, col, w, b);
     if (K.bevel && col[0] === '#') {
       const h = LC.Gfx.lightShift(c, w * 0.27);
       if (h) {
-        const a0 = c.globalAlpha;
+        const kind = MATS[col.toLowerCase()], a0 = c.globalAlpha;
         c.save(); c.translate(h[0], h[1]); c.globalAlpha = a0 * 0.5; stroke(c, tone(col, -0.5), w * 0.32, b); c.restore();
         c.save(); c.translate(-h[0], -h[1]); c.globalAlpha = a0 * 0.6; stroke(c, tone(col, 0.5), w * 0.28, b); c.restore();
+        // рефлекс по дальнему краю
+        c.save(); c.translate(h[0] * 1.55, h[1] * 1.55); c.globalAlpha = a0 * 0.5;
+        stroke(c, kind === 'skin' ? '#ffb08a' : tone(col, 0.3), w * 0.09, b); c.restore();
+        if (kind === 'metal') { // блик вдоль металла
+          c.save(); c.translate(-h[0] * 1.1, -h[1] * 1.1); c.globalAlpha = a0 * 0.85; stroke(c, '#ffffff', w * 0.1, b); c.restore();
+        }
       }
     }
   }
@@ -139,12 +494,19 @@
     legs(c, col, boot, o) {
       o = o || {};
       const y0 = o.y0 || 0.17, g = o.gap || 0.022, w = o.w || 0.06;
+      // o.extra(c, x0, x1, side) дорисовывает ногу (наколенник, обмотки, шнуровку); side −1 — ближняя
+      const leg = (x0, x1, side) => {
+        paint(c, col, q => sh.rrect(q, x0, y0, x1, 0.31, 0.02));
+        if (boot) {
+          paint(c, boot, q => sh.rrect(q, x0 - 0.012 * (side < 0 ? 1 : 0.5), 0.27, x1 + 0.012 * (side < 0 ? 0.5 : 1), 0.345, 0.02));
+          stroke(c, rgba(tone(boot, -0.7), 0.6), 0.005, q => sh.line(q, [x0 - 0.006, 0.333, x1 + 0.006, 0.333]));
+        }
+        if (o.extra) o.extra(c, x0, x1, side);
+      };
       at('legF');
-      paint(c, col, q => sh.rrect(q, -g - w, y0, -g, 0.31, 0.02));
-      if (boot) paint(c, boot, q => sh.rrect(q, -g - w - 0.012, 0.27, -g + 0.006, 0.345, 0.02));
+      leg(-g - w, -g, -1);
       at('legB');
-      paint(c, col, q => sh.rrect(q, g, y0, g + w, 0.31, 0.02));
-      if (boot) paint(c, boot, q => sh.rrect(q, g - 0.006, 0.27, g + w + 0.012, 0.345, 0.02));
+      leg(g, g + w, 1);
     },
     head(c, skin, x, y, r) { paint(c, skin, q => sh.circle(q, x, y, r)); },
     eyes(c, x, y, gap, r, col) { c.fillStyle = col || OUT; c.beginPath(); sh.circle(c, x - gap, y, r); sh.circle(c, x + gap, y, r); c.fill(); },
@@ -173,6 +535,26 @@
         q.moveTo(x - r, y + r * 0.35); q.arc(x, y + r * 0.35, r, PI, 0);
         q.quadraticCurveTo(x, y + r * 0.8, x - r, y + r * 0.35); q.closePath();
       });
+      // нижняя пластина (лама) и заклёпки
+      const lame = q => { q.moveTo(x - r * 0.97, y + r * 0.12); q.quadraticCurveTo(x, y + r * 0.42, x + r * 0.97, y + r * 0.12); };
+      stroke(c, rgba(tone(col, -0.75), 0.75), r * 0.1, lame);
+      c.save(); c.translate(0, r * 0.1); stroke(c, rgba(tone(col, 0.6), 0.55), r * 0.06, lame); c.restore();
+      rivet(c, x - r * 0.58, y + r * 0.36, r * 0.09, tone(col, 0.1));
+      rivet(c, x + r * 0.58, y + r * 0.36, r * 0.09, tone(col, 0.1));
+    },
+    /** Рукав-раструб от (x0,y0) к кисти (x1,y1): ширина w0 → w1, у края — кант trim. */
+    cuff(c, col, x0, y0, x1, y1, w0, w1, trim) {
+      const L = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / L, ny = (x1 - x0) / L;
+      const quad = (a, b, wa, wb) => q => {
+        q.moveTo(a[0] + nx * wa, a[1] + ny * wa); q.lineTo(b[0] + nx * wb, b[1] + ny * wb);
+        q.quadraticCurveTo(b[0] + (x1 - x0) / L * wb * 0.35, b[1] + (y1 - y0) / L * wb * 0.35, b[0] - nx * wb, b[1] - ny * wb);
+        q.lineTo(a[0] - nx * wa, a[1] - ny * wa); q.closePath();
+      };
+      paint(c, col, quad([x0, y0], [x1, y1], w0 / 2, w1 / 2), { lw: 0.012 });
+      if (trim) {
+        const t = 0.74, m = [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t], wm = (w0 + (w1 - w0) * t) / 2;
+        paint(c, trim, quad(m, [x1, y1], wm, w1 / 2), { lw: 0.01 });
+      }
     },
     belt(c, col, y, w, buckle) {
       paint(c, col, q => sh.rect(q, -w, y - 0.018, w, y + 0.018), { lw: 0.016 });
@@ -204,16 +586,31 @@
     sword(c, len, o) {
       o = o || {};
       const bw = o.width || 0.024;
-      paint(c, o.blade || '#dde3ea', q => sh.poly(q, [-bw, -0.05, -bw, -len + bw * 2.2, 0, -len, bw, -len + bw * 2.2, bw, -0.05]), { lw: 0.015 });
+      const bl = q => sh.poly(q, [-bw, -0.05, -bw, -len + bw * 2.2, 0, -len, bw, -len + bw * 2.2, bw, -0.05]);
+      paint(c, o.blade || '#dde3ea', bl, { lw: 0.015 });
+      if (o.rust) { // пятна ржавчины на старом клинке
+        const R = rng(len * 13.7 + bw * 91);
+        c.save(); c.beginPath(); bl(c); c.clip();
+        c.fillStyle = rgba(o.rust, 0.6); c.beginPath();
+        for (let i = 0; i < 6; i++) sh.ell(c, (R() - 0.5) * bw * 1.6, -0.08 - R() * (len - 0.15), bw * (0.3 + R() * 0.5), 0.01 + R() * 0.02);
+        c.fill(); c.restore();
+        c.beginPath(); bl(c); c.strokeStyle = OUT; c.lineWidth = olw(c, 0.015); c.stroke();
+      }
       if (o.runes) {
         for (let i = 0; i < 4; i++) glow(c, 0, -0.1 - i * (len - 0.15) / 4, 0.03, o.runes, 0.9);
         stroke(c, tone(o.runes, 0.5), 0.008, q => sh.line(q, [0, -0.08, 0, -len + 0.06]));
       } else {
-        stroke(c, 'rgba(255,255,255,0.6)', 0.007, q => sh.line(q, [-bw * 0.35, -0.07, -bw * 0.35, -len + bw * 2.6]));
+        // дол (желобок) и заточенная кромка
+        const bl = o.blade || '#dde3ea';
+        stroke(c, rgba(tone(bl, -0.55), 0.7), bw * 0.32, q => sh.line(q, [0, -0.075, 0, -len * 0.72]));
+        stroke(c, 'rgba(255,255,255,0.7)', bw * 0.16, q => sh.line(q, [-bw * 0.3, -0.075, -bw * 0.3, -len * 0.72]));
+        stroke(c, 'rgba(255,255,255,0.55)', 0.005, q => sh.line(q, [-bw * 0.82, -0.07, -bw * 0.82, -len + bw * 2.4, 0, -len + 0.004]));
       }
       paint(c, o.guard || '#d4a63a', q => sh.rrect(q, -0.072, -0.062, 0.072, -0.036, 0.012), { lw: 0.014 });
       paint(c, o.grip || '#5a391d', q => sh.rect(q, -0.015, -0.036, 0.015, 0.045), { lw: 0.013 });
+      stroke(c, rgba(tone(o.grip || '#5a391d', -0.6), 0.8), 0.005, q => { for (let y = -0.03; y < 0.04; y += 0.014) sh.line(q, [-0.015, y + 0.009, 0.015, y]); });
       paint(c, o.guard || '#d4a63a', q => sh.circle(q, 0, 0.056, 0.021), { lw: 0.013 });
+      if (o.gem !== false) paint(c, o.gem || '#c0303a', q => sh.circle(q, 0, 0.056, 0.008), { lw: 0.005, mat: 'metal', tex: false, bevel: 0.004 });
     },
     axe(c, len, o) {
       o = o || {};
@@ -233,14 +630,29 @@
       stroke(c, 'rgba(255,255,255,0.65)', 0.01, edge(1));
       if (o.double) { paint(c, o.blade || '#b8bec6', blade(-1), { lw: 0.015 }); stroke(c, 'rgba(255,255,255,0.65)', 0.01, edge(-1)); }
       if (o.spike) paint(c, o.blade || '#b8bec6', q => sh.poly(q, [-0.018, -len + 0.012, 0, -len - 0.06, 0.018, -len + 0.012]), { lw: 0.012 });
-      if (o.wrap) paint(c, o.wrap, q => sh.rect(q, -0.022, -0.04, 0.022, 0.03), { lw: 0.012 });
+      // крепление лезвия к древку
+      paint(c, tone(o.blade || '#b8bec6', -0.25), q => sh.rect(q, -0.024, t - 0.008, 0.024, t + 0.148 * B), { lw: 0.012 });
+      rivet(c, 0, t + 0.025 * B, 0.008); rivet(c, 0, t + 0.11 * B, 0.008);
+      if (o.wrap) {
+        paint(c, o.wrap, q => sh.rect(q, -0.022, -0.04, 0.022, 0.03), { lw: 0.012 });
+        stroke(c, rgba(tone(o.wrap, -0.65), 0.8), 0.005, q => { for (let y = -0.035; y < 0.03; y += 0.014) sh.line(q, [-0.022, y + 0.01, 0.022, y]); });
+      }
     },
     hammer(c, len, o) {
       o = o || {};
       paint(c, o.haft || '#6a4424', q => sh.rrect(q, -0.018, -len + 0.04, 0.018, 0.08, 0.015), { lw: 0.015 });
-      const hy = -len;
-      paint(c, o.head || '#c9d0d8', q => sh.rrect(q, -0.11, hy - 0.065, 0.11, hy + 0.07, 0.025), { lw: 0.017 });
-      paint(c, o.trim || '#e0b040', q => { sh.rect(q, -0.08, hy - 0.065, -0.05, hy + 0.07); sh.rect(q, 0.05, hy - 0.065, 0.08, hy + 0.07); }, { lw: 0.012 });
+      // обмотка рукояти и стальные лангеты
+      stroke(c, rgba(tone(o.haft || '#6a4424', -0.6), 0.8), 0.006, q => { for (let y = 0.0; y < 0.07; y += 0.014) sh.line(q, [-0.018, y + 0.009, 0.018, y]); });
+      const hy = -len, hd = o.head || '#c9d0d8', tr = o.trim || '#e0b040';
+      paint(c, hd, q => sh.rect(q, -0.024, hy + 0.06, 0.024, hy + 0.15), { lw: 0.012 });
+      rivet(c, 0, hy + 0.12, 0.008);
+      paint(c, hd, q => sh.rrect(q, -0.11, hy - 0.065, 0.11, hy + 0.07, 0.025), { lw: 0.017 });
+      paint(c, tr, q => { sh.rect(q, -0.08, hy - 0.065, -0.05, hy + 0.07); sh.rect(q, 0.05, hy - 0.065, 0.08, hy + 0.07); }, { lw: 0.012 });
+      // ударные грани и гравировка
+      paint(c, hd, q => { sh.rrect(q, -0.132, hy - 0.075, -0.1, hy + 0.08, 0.012); sh.rrect(q, 0.1, hy - 0.075, 0.132, hy + 0.08, 0.012); }, { lw: 0.013 });
+      paint(c, tr, q => sh.poly(q, [-0.028, hy + 0.0025, 0, hy - 0.03, 0.028, hy + 0.0025, 0, hy + 0.035]), { lw: 0.008, tex: false });
+      paint(c, o.gem || '#2f8ad8', q => sh.circle(q, 0, hy + 0.0025, 0.009), { lw: 0.005, mat: 'metal', tex: false, bevel: 0.004 });
+      for (const x of [-0.065, 0.065]) { rivet(c, x, hy - 0.035, 0.008, tr); rivet(c, x, hy + 0.04, 0.008, tr); }
     },
     lance(c, len, o) {
       o = o || {};
@@ -268,11 +680,18 @@
       o = o || {};
       const t = h / 2;
       const b = q => { q.moveTo(0.03, -t); q.quadraticCurveTo(-0.11, -t * 0.45, -0.05, 0); q.quadraticCurveTo(-0.11, t * 0.45, 0.03, t); };
-      stroke(c, OUT, 0.026 + LW * 1.4, b);
+      stroke(c, OUT, 0.026 + olw(c, LW) * 1.4, b);
       stroke(c, o.wood || '#8a6236', 0.026, b);
       stroke(c, o.trim || '#d8b24a', 0.008, q => { q.moveTo(0.02, -t + 0.02); q.quadraticCurveTo(-0.08, -t * 0.45, -0.045, -0.04); });
+      stroke(c, rgba(tone(o.wood || '#8a6236', 0.5), 0.6), 0.006, q => { q.moveTo(0.016, -t + 0.03); q.quadraticCurveTo(-0.085, -t * 0.45, -0.052, -0.035); });
       stroke(c, '#f4ecd8', 0.008, q => sh.line(q, [0.03, -t, 0.03 + (pull || 0), 0, 0.03, t]));
+      // загнутые концы плеч с оковками
+      const tipCol = o.trim || '#d8b24a';
+      for (const sg of [-1, 1]) {
+        paint(c, tipCol, q => { q.moveTo(0.022, sg * (t - 0.012)); q.quadraticCurveTo(0.06, sg * (t + 0.004), 0.05, sg * (t + 0.03)); q.quadraticCurveTo(0.03, sg * (t + 0.01), 0.012, sg * (t + 0.012)); q.closePath(); }, { lw: 0.008, mat: 'metal', tex: false, bevel: 0.006 });
+      }
       paint(c, o.grip || '#4a3020', q => sh.rect(q, -0.068, -0.03, -0.03, 0.03), { lw: 0.012 });
+      stroke(c, rgba(tone(o.grip || '#4a3020', 0.45), 0.7), 0.004, q => { for (let y = -0.024; y < 0.03; y += 0.012) sh.line(q, [-0.068, y + 0.006, -0.03, y]); });
     },
     /** Стрела вдоль +x, наконечник в (0,0). */
     arrow(c, len, o) {
@@ -309,7 +728,7 @@
     c.beginPath();
     c.moveTo(-0.3, 0.35); c.lineTo(-0.3, 0.374); c.ellipse(0, 0.374, 0.3, 0.064, 0, PI, 0, true); c.lineTo(0.3, 0.35); c.closePath();
     c.fillStyle = sg; c.fill();
-    c.strokeStyle = OUT; c.lineWidth = LW; c.stroke();
+    c.strokeStyle = OUT; c.lineWidth = olw(c, LW); c.stroke();
     // верх: блик ближе к свету
     const tg = c.createRadialGradient(-0.09, 0.33, 0.02, 0, 0.35, 0.32);
     tg.addColorStop(0, tone(TOP, 0.3)); tg.addColorStop(0.6, TOP); tg.addColorStop(1, tone(TOP, -0.3));
@@ -518,12 +937,13 @@
     c.translate(P / 2, P / 2); c.scale(Pu, Pu);
     c.lineJoin = 'round'; c.lineCap = 'round';
     SEG = (bone, name) => { flush(); cur = { bone, name }; };
+    PPU_K = 1 / RIG_RES;
     try {
       base(c, color, fac.trim);
       if (fig !== 1) { c.translate(0, 0.35); c.scale(fig, fig); c.translate(0, -0.35); }
       unit.draw(c, { side: color, rig: true });
       flush();
-    } finally { SEG = null; c.restore(); }
+    } finally { SEG = null; PPU_K = 1; c.restore(); }
     R = { layers, bones: boneList(unit.rig), fig, P, Pu };
     if (rigCache.size > 40) rigCache.clear();
     rigCache.set(key, R);
@@ -1102,6 +1522,16 @@
     c.beginPath(); sh.poly(c, [0, r * 0.42, -r * 0.1, r * 0.6, r * 0.1, r * 0.6]); c.fill();
     if (eye) { glow(c, -r * 0.38, r * 0.2, r * 0.45, eye, 1); glow(c, r * 0.38, r * 0.2, r * 0.45, eye, 1); }
     stroke(c, 'rgba(26,18,20,0.8)', r * 0.08, q => { for (let i = -2; i <= 2; i++) { q.moveTo(i * r * 0.15, r * 0.72); q.lineTo(i * r * 0.15, r * 0.97); } });
+    // надбровья, скулы и трещина — на крупном черепе
+    const k = Math.max(0, Math.min(1, (ppu(c) * r - 7) / 8));
+    if (k) {
+      const a0 = c.globalAlpha;
+      c.globalAlpha = a0 * k;
+      stroke(c, 'rgba(70,50,36,0.4)', r * 0.1, q => { for (const sg of [-1, 1]) { q.moveTo(sg * r * 0.68, -r * 0.06); q.quadraticCurveTo(sg * r * 0.38, -r * 0.16, sg * r * 0.1, -r * 0.03); } });
+      stroke(c, 'rgba(70,50,36,0.35)', r * 0.07, q => { for (const sg of [-1, 1]) { q.moveTo(sg * r * 0.8, r * 0.45); q.quadraticCurveTo(sg * r * 0.62, r * 0.6, sg * r * 0.42, r * 0.56); } });
+      stroke(c, 'rgba(40,28,22,0.7)', r * 0.05, q => sh.line(q, [r * 0.18, -r * 0.98, r * 0.28, -r * 0.72, r * 0.2, -r * 0.58, r * 0.32, -r * 0.42]));
+      c.globalAlpha = a0;
+    }
   }
   /** Изогнутый рог: основание (x,y), sg — в какую сторону, k — размер. */
   function horn(c, x, y, sg, k, col) {
@@ -1144,11 +1574,17 @@
     bevel: true,   // кромки света и тени у деталей (выключите для плоской заливки)
     puppets: true, // кукольная анимация: юниты с rig двигают руками, ногами и головой
     OUT, LW, PI, tone, rgba, sh, paint, stroke, limb, glow, part, W, base,
+    mat, MATS, vis, ppu, olw, rng, rivet, hem, masonry,
     factions, faction, makeSet, drawUnit, wrap,
     at, puppet, unpuppet, brace, pose, wield, Puppet, PAD,
     bare, attach, world, local, tip, aim, face, faceDir, unface, stand, walk, finish, dirSign,
     dust, knockBack, launch, ash, hit, leaves, bolt, drawBolt, skull, horn
   };
   LC.Fantasy = K;
+  // материалы оружия и деталей по умолчанию
+  mat(['#dde3ea', '#b8bec6', '#c9d0d8', '#cfd5dc', '#d5dbe2', '#e3e9f0', '#a9aeb3', '#b0b5bb'], 'metal');
+  mat(['#d4a63a', '#e0b040', '#d8b24a'], 'metal');
+  mat(['#5a391d', '#4a3020'], 'leather');
+  mat(['#6a4424', '#7a5532', '#8a6236', '#9a6c3c'], 'wood');
   defineSounds();
 })(typeof window !== 'undefined' ? window : globalThis);
