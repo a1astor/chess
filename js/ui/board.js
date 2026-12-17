@@ -249,7 +249,10 @@
 
   const HL = {
     last: 'rgba(255, 208, 60, 0.36)', sel: 'rgba(255, 208, 60, 0.62)', dot: 'rgba(10, 10, 10, 0.24)',
-    check: 'rgba(235, 30, 30, 0.85)', good: 'rgba(60, 200, 90, 0.5)', bad: 'rgba(230, 50, 50, 0.5)', arrow: 'rgba(40, 170, 80, 0.8)'
+    check: 'rgba(235, 30, 30, 0.85)', good: 'rgba(60, 200, 90, 0.5)', bad: 'rgba(230, 50, 50, 0.5)', arrow: 'rgba(40, 170, 80, 0.8)',
+    // ходы заранее — синим, ходы фигур соперника — красным
+    pre: 'rgba(60, 120, 235, 0.42)', preSel: 'rgba(60, 120, 235, 0.62)', preDot: 'rgba(25, 70, 190, 0.5)',
+    foeSel: 'rgba(230, 60, 50, 0.5)', foeDot: 'rgba(200, 30, 30, 0.45)'
   };
 
   class BoardView {
@@ -262,6 +265,8 @@
       this.lastMove = null;
       this.selected = -1;
       this.targets = [];
+      this.tmode = 'move';       // что за ходы подсвечены: move — свои, pre — заранее, own — свои для справки, foe — соперника
+      this.premoves = [];        // ходы, назначенные заранее: [{ from, to, promo }]
       this.checkSq = -1;
       this.arrows = [];
       this.marks = new Map();
@@ -341,7 +346,16 @@
       return r * 16 + f;
     }
 
-    clearSelection() { this.selected = -1; this.targets = []; this.requestRender(); }
+    clearSelection() { this.selected = -1; this.targets = []; this.tmode = 'move'; this.requestRender(); }
+
+    /** Доска, как её видит игрок: с ходами, назначенными заранее. Пока идёт анимация, фигуры стоят как есть,
+     *  а ходы заранее видны только подсветкой клеток. */
+    display() {
+      if (!this.premoves.length || this.isAnimating()) return this.board;
+      let b = this.board;
+      for (const pm of this.premoves) b = LC.Premove.apply(b, pm);
+      return b;
+    }
 
     /* --------------------------- Анимация --------------------------- */
     newScene() {
@@ -657,8 +671,9 @@
         }
       };
       if (this.lastMove) { fillSq(this.lastMove.from, th.last); fillSq(this.lastMove.to, th.last, 'rgba(255,255,255,0.16)'); }
+      for (const pm of this.premoves) { fillSq(pm.from, th.pre); fillSq(pm.to, th.pre, 'rgba(255,255,255,0.2)'); }
       this.marks.forEach((color, sq) => fillSq(sq, HL[color] || color, 'rgba(255,255,255,0.14)'));
-      if (this.selected >= 0) fillSq(this.selected, th.sel, 'rgba(255,255,255,0.3)');
+      if (this.selected >= 0) fillSq(this.selected, this.tmode === 'pre' ? th.preSel : this.tmode === 'foe' ? th.foeSel : th.sel, 'rgba(255,255,255,0.3)');
       if (this.checkSq >= 0) {
         const c = this.center(this.checkSq);
         const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, S * 0.62);
@@ -692,10 +707,11 @@
       if (this.decals.length) this._drawDecals(ctx);
 
       // возможные ходы (на полу, под фигурами)
-      if (this.showTargets && this.targets.length) {
+      if ((this.showTargets || this.tmode === 'foe') && this.targets.length) {
+        const dot = this.tmode === 'pre' ? th.preDot : this.tmode === 'foe' ? th.foeDot : th.dot;
         for (const t of this.targets) {
           const c = this.center(t.to);
-          ctx.fillStyle = th.dot;
+          ctx.fillStyle = dot;
           if (t.capture) {
             ctx.beginPath();
             ctx.arc(c.x, c.y, S * 0.47, 0, Math.PI * 2);
@@ -715,10 +731,10 @@
       const hidden = new Set();
       for (const sc of this.scenes) if (!sc.finished) sc.hidden.forEach(x => hidden.add(x));
       const dragFrom = this.drag && this.drag.started ? this.drag.from : -1;
-      const items = [];
+      const items = [], B = this.display();
       for (let sq = 0; sq < 120; sq++) {
         if (sq & 0x88) { sq += 7; continue; }
-        const p = this.board[sq];
+        const p = B[sq];
         if (!p || hidden.has(sq) || sq === dragFrom) continue;
         items.push({ layer: 1, y: this.center(sq).y, sq, p, k: 0 });
       }
@@ -748,7 +764,7 @@
     }
     _drawDrag(ctx) {
       if (!this.drag || !this.drag.started) return;
-      const p = this.board[this.drag.from];
+      const p = this.display()[this.drag.from];
       if (!p) return;
       const S = this.sq, info = LC.pieceInfo(p);
       const img = this.pieceImage(info.type, info.color);
@@ -956,11 +972,11 @@
     _pick(p) {
       const floor = this.sqAt(p.x, p.y);
       if (!this.tilt || p.X === undefined) return floor;
-      const S = this.sq;
+      const S = this.sq, B = this.display();
       let hit = -1, best = -Infinity;
       for (let s = 0; s < 120; s++) {
         if (s & 0x88) { s += 7; continue; }
-        if (!this.board[s]) continue;
+        if (!B[s]) continue;
         const c = this.center(s), gy = c.y + GROUND * S;
         const g = this.proj(c.x, gy), K = this.bscale(gy) * S;
         if (p.X > g.x - 0.3 * K && p.X < g.x + 0.3 * K && p.Y > g.y - 0.84 * K && p.Y < g.y + 0.04 * K && gy > best) { best = gy; hit = s; }
@@ -972,25 +988,46 @@
       }
       return hit >= 0 ? hit : floor;
     }
+    /** Щелчок по доске. Своя фигура в свою очередь — ход; пока ходит соперник — ход заранее (даже во время
+     *  анимации); любая другая фигура — подсказка, куда она может пойти. Щелчок мимо во время анимации ускоряет её. */
     _down(e) {
-      if (e.button === 2) { this.arrows = []; this.clearSelection(); return; }
-      if (this.isAnimating()) { this.fastForward(); return; }
-      if (!this.interactive) { if (this.handlers.blocked) this.handlers.blocked(); return; }
+      const h = this.handlers;
+      if (e.button === 2) { this.arrows = []; this.clearSelection(); if (h.cancel) h.cancel(); return; }
+      const anim = this.isAnimating();
+      if (!anim && !this.interactive) { if (h.blocked) h.blocked(); return; }
       const p = this._xy(e), sq = this._pick(p);
-      if (sq < 0) return;
-      if (this.selected >= 0 && sq !== this.selected && this.targets.some(t => t.to === sq)) {
-        const from = this.selected;
+      if (sq < 0) { if (anim) this.fastForward(); return; }
+      const moving = this.tmode === 'move' || this.tmode === 'pre';
+      if (this.selected >= 0 && sq !== this.selected && moving && this.targets.some(t => t.to === sq)) {
+        const from = this.selected, pre = this.tmode === 'pre';
+        if (!pre && anim) { this.fastForward(); return; }
         this.clearSelection();
-        this.handlers.move && this.handlers.move(from, sq);
+        if (pre) { if (h.premove) h.premove(from, sq); }
+        else if (h.move) h.move(from, sq);
         return;
       }
-      if (this.handlers.canSelect && this.handlers.canSelect(sq)) {
-        const was = this.selected === sq;
-        this.selected = sq;
-        this.targets = this.handlers.targets ? this.handlers.targets(sq) : [];
+      let mode = null, targets = null;
+      if (!anim && h.canSelect && h.canSelect(sq)) { mode = 'move'; targets = h.targets ? h.targets(sq) : []; }
+      else if (h.canPremove && h.canPremove(sq)) { mode = 'pre'; targets = h.premoveTargets ? h.premoveTargets(sq) : []; }
+      if (mode) {
+        const was = this.selected === sq && this.tmode === mode;
+        this.selected = sq; this.tmode = mode; this.targets = targets;
         this.drag = { from: sq, x: p.x, y: p.y, started: false, was };
         e.preventDefault();
-      } else {
+        this.requestRender();
+        return;
+      }
+      if (anim) {
+        // во время анимации щелчок мимо снимает выбор хода заранее, а если выбора нет — ускоряет анимацию
+        if (this.selected >= 0) this.clearSelection(); else this.fastForward();
+        return;
+      }
+      // повторный щелчок по той же фигуре убирает подсказку
+      const peek = h.peek && sq !== this.selected ? h.peek(sq) : null;
+      if (peek) { this.selected = sq; this.tmode = peek.mode; this.targets = peek.targets; }
+      else {
+        // щелчок по пустой клетке, когда ничего не выбрано, отменяет ходы заранее
+        if (this.selected < 0 && !this.display()[sq] && h.cancel) h.cancel();
         this.clearSelection();
       }
       this.requestRender();
@@ -1011,9 +1048,12 @@
       this.drag = null; this.hover = -1;
       if (d.started) {
         const p = this._xy(e), sq = this._pick(p);
-        if (sq >= 0 && sq !== d.from && this.targets.some(t => t.to === sq)) {
+        const moving = this.selected === d.from && (this.tmode === 'move' || this.tmode === 'pre');
+        if (sq >= 0 && sq !== d.from && moving && this.targets.some(t => t.to === sq)) {
+          const pre = this.tmode === 'pre', h = this.handlers;
           this.clearSelection();
-          this.handlers.move && this.handlers.move(d.from, sq);
+          if (pre) { if (h.premove) h.premove(d.from, sq); }
+          else if (h.move) h.move(d.from, sq);
           return;
         }
         if (sq !== d.from) this.clearSelection();

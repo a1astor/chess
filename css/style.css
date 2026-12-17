@@ -128,6 +128,10 @@ code { background: #0003; padding: 1px 5px; border-radius: 4px; font-size: 12px;
 }
 .navbar button:hover { border-color: var(--accent); }
 #btnAutoplay { max-width: 130px; }
+/* скорость анимаций: 1× / 2× / ⚡, чуть отделена от кнопок навигации */
+.navbar .pace-btn { flex: 0 1 52px; min-width: 40px; margin-left: 6px; font-weight: 700; }
+.navbar .pace-btn.alt { color: var(--accent2); border-color: #8a6320; }
+.navbar .pace-btn.alt:hover { border-color: var(--accent); }
 
 /* ---------- Превращение и баннер ---------- */
 .promo {
@@ -183,6 +187,14 @@ input[type=range] { padding: 0; accent-color: var(--accent); }
 textarea.code, input.code { width: 100%; font-family: Consolas, "Courier New", monospace; font-size: 12px; resize: vertical; }
 .check { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+/* переключатель из нескольких кнопок (скорость анимаций) */
+.seg { display: flex; gap: 2px; padding: 2px; background: #14161c; border: 1px solid var(--line); border-radius: 8px; }
+.seg-btn {
+  flex: 1; padding: 6px 8px; cursor: pointer; border: none; border-radius: 6px;
+  background: none; color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.seg-btn:hover { color: var(--text); background: #ffffff0a; }
+.seg-btn.active { background: linear-gradient(180deg, #e0b25b, #b9862d); color: #1b1408; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -318,4 +330,10 @@ textarea.code, input.code { width: 100%; font-family: Consolas, "Courier New", m
   .view3d .board-area { width: min(100%, (92vh - 200px) * 1.43); }
   .side { width: 100%; min-height: 70vh; }
   .moves { max-height: 40vh; }
+}
+/* телефон: шесть кнопок под доской должны поместиться в одну строку */
+@media (max-width: 420px) {
+  .navbar { gap: 4px; }
+  .navbar button { padding: 0 4px; }
+  .navbar .pace-btn { margin-left: 2px; }
 }

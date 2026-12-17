@@ -21,12 +21,29 @@
 
   const DEFAULT_SETTINGS = {
     pieceSet: 'classic', theme: 'wood', useSetTheme: true, coords: true, showTargets: true,
-    board3d: false, animCaptures: true, animCinema: true, animMoves: true, animReplay: true, animSpeed: 1, sound: true, volume: 0.6,
-    autoQueen: false, aiLevel: 2, playerName: ''  // пустое имя — «Игрок» на языке интерфейса
+    board3d: false, animCaptures: true, animCinema: true, animMoves: true, animReplay: true, sound: true, volume: 0.6,
+    animPace: 'normal',  // темп анимации: normal (×1) | fast (×2) | instant (без анимации)
+    animSpeed: 1,        // старый ползунок скорости: больше не используется, нужен только для перевода в animPace
+    autoQueen: false, premoves: true, enemyMoves: true, aiLevel: 2, playerName: ''  // пустое имя — «Игрок» на языке интерфейса
   };
+  const PACES = ['normal', 'fast', 'instant'];
+
+  /** Сохранённые настройки поверх значений по умолчанию. Темпа ещё нет — он один раз выводится
+   *  из старого ползунка animSpeed (от ×1.5 — «быстро») и сразу записывается. */
+  function loadSettings() {
+    let stored = KV.get('settings', {});
+    if (!stored || typeof stored !== 'object') stored = {};
+    const data = Object.assign({}, DEFAULT_SETTINGS, stored);
+    if (!PACES.includes(stored.animPace)) {
+      data.animPace = stored.animPace === undefined && +stored.animSpeed >= 1.5 ? 'fast' : 'normal';
+      if (Object.keys(stored).length) KV.set('settings', data);   // новичку ничего не пишем
+    }
+    return data;
+  }
 
   const Settings = {
-    data: Object.assign({}, DEFAULT_SETTINGS, KV.get('settings', {})),
+    PACES,
+    data: loadSettings(),
     get(k) { return this.data[k]; },
     set(k, v) { this.data[k] = v; KV.set('settings', this.data); }
   };

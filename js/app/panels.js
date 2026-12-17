@@ -414,6 +414,43 @@
     }
   };
 
+  /* ========================= Скорость анимаций ========================= */
+  /** Варианты везде в одном порядке: нормально, быстро, мгновенно. */
+  const PACES = ['normal', 'fast', 'instant'];
+  const PACE_ICON = { normal: '1×', fast: '2×', instant: '⚡' };
+  const Pace = {
+    /** Кнопка у доски (#btnPace) перебирает варианты по кругу. */
+    init(app) {
+      this.app = app;
+      const btn = $('#btnPace');
+      // у кнопки нет data-nav, поэтому обработчик навигации в controller.js её не трогает
+      if (btn) btn.addEventListener('click', () => app.setPace(PACES[(PACES.indexOf(this.current()) + 1) % PACES.length]));
+      app.onRefresh(() => this.sync());
+      this.sync();
+    },
+    /** Текущий вариант из настроек (незнакомое значение считаем обычным). */
+    current() {
+      const p = LC.Settings.get('animPace');
+      return PACES.includes(p) ? p : 'normal';
+    },
+    /** Подсветить выбранный вариант в настройках и подписать кнопку у доски. */
+    sync() {
+      const cur = this.current();
+      $$('#settingsBox [data-pace]').forEach(b => {
+        const on = b.dataset.pace === cur;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      const btn = $('#btnPace');
+      if (!btn) return;
+      const label = t('nav.pace', { pace: t('pace.' + cur).toLowerCase() });
+      btn.textContent = PACE_ICON[cur];
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      btn.classList.toggle('alt', cur !== 'normal');
+    }
+  };
+
   /* ============================= Настройки ============================= */
   const Settings = {
     init(app) { this.app = app; this.render(); },
@@ -425,9 +462,9 @@
       const check = (k, label) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.get(k), onchange: e => set(k, e.target.checked) }), label);
       const theme = el('select', { onchange: e => set('theme', e.target.value) }, Object.entries(LC.THEMES).map(([id, th]) => el('option', { value: id }, I18N.tx('theme.' + id, th.name))));
       theme.value = S.get('theme');
-      const speed = el('input', { type: 'range', min: 0.4, max: 2.5, step: 0.1, value: S.get('animSpeed') });
-      const speedLbl = el('span', { class: 'muted' }, '×' + S.get('animSpeed'));
-      speed.addEventListener('input', () => { speedLbl.textContent = '×' + speed.value; S.set('animSpeed', +speed.value); });
+      // скорость анимаций: три кнопки, выбранная подсвечена (состояние ставит Pace.sync)
+      const pace = el('div', { class: 'seg', role: 'group', 'aria-label': t('st.pace') },
+        PACES.map(p => el('button', { type: 'button', class: 'seg-btn', 'data-pace': p, onclick: () => app.setPace(p) }, t('pace.' + p))));
       const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: S.get('volume') });
       vol.addEventListener('input', () => { S.set('volume', +vol.value); LC.Sound.setVolume(+vol.value); });
       vol.addEventListener('change', () => LC.Sound.play('capture'));
@@ -445,13 +482,17 @@
           check('useSetTheme', t('st.useSetTheme')),
           check('coords', t('st.coords')),
           check('showTargets', t('st.targets')),
-          check('autoQueen', t('st.autoQueen'))),
+          check('enemyMoves', t('st.enemyMoves')),
+          check('premoves', t('st.premoves')),
+          check('autoQueen', t('st.autoQueen')),
+          el('p', { class: 'muted small' }, t('st.movesHelp'))),
         el('div', { class: 'card' }, el('h4', null, t('st.anims')),
           check('animCaptures', t('st.animCaptures')),
           check('animCinema', t('st.animCinema')),
           check('animMoves', t('st.animMoves')),
           check('animReplay', t('st.animReplay')),
-          el('label', { class: 'lbl' }, el('span', null, t('st.speed'), speedLbl), speed),
+          // div, а не label: label передал бы щелчок по подписи первой кнопке
+          el('div', { class: 'lbl' }, t('st.pace'), pace),
           el('p', { class: 'muted small' }, t('st.speedHelp'))),
         el('div', { class: 'card' }, el('h4', null, t('st.sound')),
           check('sound', t('st.sfx')),
@@ -465,6 +506,7 @@
             el('button', { class: 'btn danger', onclick: () => this.resetTraining() }, t('st.resetTraining'))),
           el('p', { class: 'muted small' }, t('st.dataHelp')))
       );
+      Pace.sync();
     },
 
     async exportAll() {
@@ -519,12 +561,13 @@
       Openings.render();
       Sets.render();
       Settings.render();
+      Pace.sync();
       app.relabel();
     });
   }
 
   LC.Panels = {
-    newGame: NewGame, db: DB, openings: Openings, sets: Sets, settings: Settings, switchTab,
+    newGame: NewGame, db: DB, openings: Openings, sets: Sets, settings: Settings, pace: Pace, switchTab,
     init(app) {
       LC.I18N.apply(document);
       initTabs();
@@ -534,6 +577,7 @@
       Openings.init(app);
       Sets.init(app);
       Settings.init(app);
+      Pace.init(app);
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
