@@ -722,7 +722,8 @@
         img: cv, w, h, cx: 0, cy: 0, poly: [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]],
         x: c.x, y: c.y, vx, vy, rot: s.rot, vr: (wide ? a.rand(-1, 1) * 12 : side * a.rand(5, 11)),
         gravity: 1400 * u, drag: 0.3, floor: s.y + S * (0.33 + (wide ? a.rand(0, 0.06) : 0.03)) - Math.min(w, h) * 0.25, bounce: 0.35,
-        age: 0, delay: 0, life: wide ? 1500 + a.rand(0, 400) : 1600, fadeStart: 0.65, alpha: s.alpha, group: { n: 1, resolve() {} }, edge: null
+        age: 0, delay: 0, life: wide ? 1500 + a.rand(0, 400) : 1600, fadeStart: 0.65, alpha: s.alpha, group: { n: 1, resolve() {} }, edge: null,
+        bb: a.view && a.view.anchor ? a.view.anchor(s) : null
       });
     }
 
@@ -906,7 +907,7 @@
       if (o.bone && s.puppet) { const m = s.puppet.mat(o.bone); ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]); }
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       fn(ctx);
-    }, o.layer || 'over');
+    }, o.layer || 'over', s);
   }
 
   /** Точка рисунка юнита → координаты доски; bone — точка закреплена на кости куклы. */
@@ -916,10 +917,13 @@
     let x = ux * fig * S, y = ((uy - 0.35) * fig + 0.35) * S - s.pivotY * S;
     x *= s.sx * s.scale; y *= s.sy * s.scale;
     const cs = Math.cos(s.rot), sn = Math.sin(s.rot);
-    return { x: s.x + s.ox + x * cs - y * sn, y: s.y - s.z + s.oy + s.pivotY * S * s.scale + x * sn + y * cs };
+    const wx = s.x + s.ox + x * cs - y * sn, wy = s.y - s.z + s.oy + s.pivotY * S * s.scale + x * sn + y * cs;
+    // в объёмном виде фигура стоит вертикально, а эффекты лежат в перспективе — поправка
+    return a.view && a.view.lift ? a.view.lift(s, wx, wy) : { x: wx, y: wy };
   }
   /** Координаты доски → точка рисунка юнита; bone — в системе кости куклы (для того, что крепится к ней). */
   function local(a, s, wx, wy, bone) {
+    if (a.view && a.view.unlift) ({ x: wx, y: wy } = a.view.unlift(s, wx, wy));
     const fig = figOf(a, s), S = a.size;
     const dx = wx - (s.x + s.ox), dy = wy - (s.y - s.z + s.oy + s.pivotY * S * s.scale);
     const cs = Math.cos(-s.rot), sn = Math.sin(-s.rot);

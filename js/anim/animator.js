@@ -113,13 +113,14 @@
     }
     wait(ms) { return this.tween(ms); }
 
-    effect(ms, draw, layer) {
+    /** anchor — спрайт, вместе с которым рисуется слой (в объёмном виде стоит на его опоре). */
+    effect(ms, draw, layer, anchor) {
       return new Promise(resolve => {
-        this.effects.push({ start: this.time, dur: Math.max(1, ms), draw, layer: layer || 'over', resolve });
+        this.effects.push({ start: this.time, dur: Math.max(1, ms), draw, layer: layer || 'over', anchor: anchor || null, resolve });
       });
     }
-    layer(draw, layer) {
-      const e = { start: this.time, dur: Infinity, draw, layer: layer || 'over', resolve() {} };
+    layer(draw, layer, anchor) {
+      const e = { start: this.time, dur: Infinity, draw, layer: layer || 'over', anchor: anchor || null, resolve() {} };
       this.effects.push(e);
       return () => { const i = this.effects.indexOf(e); if (i >= 0) this.effects.splice(i, 1); };
     }
@@ -223,9 +224,11 @@
     }
 
     /* ---------------------------- Отрисовка ---------------------------- */
-    drawEffects(ctx, layer) {
+    /** anchor: не задан — все слои; null — только без привязки; спрайт — только привязанные к нему. */
+    drawEffects(ctx, layer, anchor) {
       for (const e of this.effects) {
         if (e.layer !== layer) continue;
+        if (anchor !== undefined && e.anchor !== anchor) continue;
         const el = this.time - e.start;
         const t = e.dur === Infinity ? el : clamp(el / e.dur, 0, 1);
         ctx.save();
@@ -303,8 +306,9 @@
       }
     }
 
-    drawFrags(ctx) {
+    drawFrags(ctx, sel) {
       for (const f of this.frags) {
+        if (sel && !sel(f)) continue;
         const k = f.age / f.life;
         const a = k < f.fadeStart ? 1 : 1 - (k - f.fadeStart) / (1 - f.fadeStart);
         if (a <= 0) continue;
@@ -322,9 +326,10 @@
       }
     }
 
-    drawParticles(ctx) {
+    drawParticles(ctx, sel) {
       for (const p of this.particles) {
         if (p.age < 0) continue;
+        if (sel && !sel(p)) continue;
         const live = p.age - p.delay;
         const k = live <= 0 ? 0 : live / p.life;
         let a = p.alpha;
@@ -800,7 +805,7 @@
         let z = Math.min(o.zoom || 1.6, size / bw, size / bh);
         if (z < 1.12) z = 1;
         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-        scene.focus = { x: cx, y: cy, z, dc: { x: cx, y: cy + S * 0.25, r: Math.max(S * 0.95, 0.27 * Math.hypot(bw, bh)) } };
+        scene.focus = { x: cx, y: cy, z, box: [x0, y0, x1, y1], zmax: o.zoom || 1.6, dc: { x: cx, y: cy + S * 0.25, r: Math.max(S * 0.95, 0.27 * Math.hypot(bw, bh)) } };
       },
       /** Вернуть камеру на всю доску. */
       unfocus() { scene.focus = null; },
@@ -822,8 +827,12 @@
       },
       flash(color, ms, alpha) { scene.flashes.push({ color: color || '#fff', start: scene.time, dur: ms || 200, alpha: alpha === undefined ? 0.5 : alpha }); },
 
-      effect: (ms, draw, layer) => scene.effect(ms, draw, layer),
-      layer: (draw, layer) => scene.layer(draw, layer),
+      effect: (ms, draw, layer, anchor) => scene.effect(ms, draw, layer, anchor),
+      layer: (draw, layer, anchor) => scene.layer(draw, layer, anchor),
+      /** Опора спрайта для осколков и частиц ({ bb: a.anchor(s) }): в объёмном виде они рисуются вместе со спрайтом. */
+      anchor: s => (view.anchor ? view.anchor(s) : null),
+      /** Точка, нарисованная вместе со спрайтом s → точка доски для эффектов (в объёмном виде с поправкой на перспективу). */
+      lift: (s, x, y) => (view.lift ? view.lift(s, x, y) : { x, y }),
 
       emit: p => scene.addParticle(p),
 
@@ -895,6 +904,7 @@
         const cx0 = s.x + s.ox, cy0 = s.y - s.z;
         const from = o.from || { x: cx0, y: cy0 + size * 0.15 };
         const force = (o.force || 320) * u;
+        const bb = a.anchor(s);
         const group = { n: 0, resolve: null };
         const done = new Promise(r => { group.resolve = r; });
         const pts = [];
@@ -928,7 +938,7 @@
               x: wx, y: wy, vx: dx / d * f + rand(-40, 40) * u, vy: dy / d * f - (o.upward === undefined ? 220 : o.upward) * u * rand(0.4, 1),
               rot: s.rot, vr: rand(-12, 12), gravity: (o.gravity === undefined ? 1300 : o.gravity) * u, drag: o.drag || 0,
               floor: o.floor === false ? null : s.y + S * rand(0.25, 0.45), bounce: 0.35,
-              age: 0, delay: 0, life: rand(0.75, 1) * (o.life || 1300), fadeStart: 0.6, alpha: s.alpha, group, edge: o.edge || null
+              age: 0, delay: 0, life: rand(0.75, 1) * (o.life || 1300), fadeStart: 0.6, alpha: s.alpha, group, edge: o.edge || null, bb
             });
           }
         }
@@ -951,6 +961,7 @@
         const done = new Promise(r => { group.resolve = r; });
         const cx0 = s.x + s.ox, cy0 = s.y - s.z;
         const sep = (o.separation || 140) * u;
+        const bb = a.anchor(s);
         const slide = (o.slide === undefined ? 90 : o.slide) * u;
         halves.forEach((poly, k) => {
           if (poly.length < 3) return;
@@ -965,7 +976,7 @@
             vy: ny * sign * sep * 0.5 + Math.sin(angle) * slide * (k === 0 ? 1 : -0.3) - 60 * u,
             rot: s.rot, vr: sign * rand(1.5, 3.5), gravity: (o.gravity || 900) * u, drag: 0.5,
             floor: s.y + S * 0.3, bounce: 0.25, age: 0, delay: o.delay || 0,
-            life: o.life || 1400, fadeStart: 0.55, alpha: s.alpha, edge: o.edge || null, group
+            life: o.life || 1400, fadeStart: 0.55, alpha: s.alpha, edge: o.edge || null, group, bb
           });
         });
         s.visible = false;
@@ -983,6 +994,7 @@
         const step = o.step || 4.2;
         const cnt = Math.round(80 / step * ext);
         const cx0 = s.x + s.ox, cy0 = s.y - s.z;
+        const bb = a.anchor(s);
         let maxDelay = 0;
         for (let j = 0; j < cnt; j++) for (let i = 0; i < cnt; i++) {
           const lx = (i + 0.5) / cnt, ly = (j + 0.5) / cnt;
@@ -1008,7 +1020,7 @@
             color: Array.isArray(o.colors) ? o.colors[Math.floor(Math.random() * o.colors.length)] : color,
             shape: o.shape || 'square', blend: o.blend || 'source-over', life: rand(0.6, 1) * (o.life || 900),
             delay, fadeStart: 0.2, grow: o.grow || 0, vr: rand(-4, 4),
-            floor: o.floor === undefined ? null : o.floor + rand(-0.04, 0.04) * S, bounce: o.bounce === undefined ? 0.15 : o.bounce
+            floor: o.floor === undefined ? null : o.floor + rand(-0.04, 0.04) * S, bounce: o.bounce === undefined ? 0.15 : o.bounce, bb
           });
         }
         s.visible = false;

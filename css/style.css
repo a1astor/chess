@@ -87,6 +87,12 @@ code { background: #0003; padding: 1px 5px; border-radius: 4px; font-size: 12px;
     0 4px 12px #00000080;
 }
 #board { width: 100%; height: 100%; display: block; border-radius: 4px; touch-action: none; cursor: pointer; }
+/* объёмная доска рисует рамку, торец и тень сама */
+.board-wrap.tilt { box-shadow: none; }
+.board-wrap.tilt::before { display: none; }
+.board-wrap.tilt #board { border-radius: 0; position: absolute; inset: 0; }
+.view3d .board-area { width: min(100%, calc((100vh - var(--head) - 205px) * 1.43)); }
+.view3d .board-wrap { aspect-ratio: 1.43; }
 
 .player-bar {
   height: 30px; display: flex; align-items: center; gap: 8px;
@@ -304,6 +310,7 @@ textarea.code, input.code { width: 100%; font-family: Consolas, "Courier New", m
   body { overflow: auto; }
   .layout { flex-direction: column; height: auto; padding: 10px; }
   .board-area { width: min(100%, 92vh - 200px); margin: 0 auto; }
+  .view3d .board-area { width: min(100%, (92vh - 200px) * 1.43); }
   .side { width: 100%; min-height: 70vh; }
   .moves { max-height: 40vh; }
 }

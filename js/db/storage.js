@@ -21,7 +21,7 @@
 
   const DEFAULT_SETTINGS = {
     pieceSet: 'classic', theme: 'wood', useSetTheme: true, coords: true, showTargets: true,
-    animCaptures: true, animCinema: true, animMoves: true, animReplay: true, animSpeed: 1, sound: true, volume: 0.6,
+    view3d: true, animCaptures: true, animCinema: true, animMoves: true, animReplay: true, animSpeed: 1, sound: true, volume: 0.6,
     autoQueen: false, aiLevel: 2, playerName: 'Игрок'
   };
 

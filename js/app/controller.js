@@ -49,6 +49,7 @@
       v.coords = S.get('coords');
       v.showTargets = S.get('showTargets');
       v.cinema = S.get('animCinema');
+      v.setTilt(S.get('view3d'));
       LC.Sound.enabled = S.get('sound');
       LC.Sound.setVolume(S.get('volume'));
       LC.Sets.use(S.get('pieceSet'));

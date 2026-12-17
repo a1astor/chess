@@ -240,6 +240,13 @@
     });
     return c;
   }
+  /* ---- объёмный вид (2.5D) ---- */
+  const GROUND = 0.38;                   // фигура стоит ниже центра клетки на эту долю клетки
+  const TILT = { p: 0.36, c: 0.8 };      // p — насколько дальний край меньше ближнего, c — сжатие пола по высоте
+  const TILT_CAM = { p: 0.5, c: 0.68 };  // во время боя камера опускается ниже
+  const FRAME = 0.32;                    // ширина рамки вокруг доски, клетки
+  const SLAB = 0.24;                     // толщина доски (видимый торец), клетки
+
   const HL = {
     last: 'rgba(255, 208, 60, 0.36)', sel: 'rgba(255, 208, 60, 0.62)', dot: 'rgba(10, 10, 10, 0.24)',
     check: 'rgba(235, 30, 30, 0.85)', good: 'rgba(60, 200, 90, 0.5)', bad: 'rgba(230, 50, 50, 0.5)', arrow: 'rgba(40, 170, 80, 0.8)'
@@ -261,7 +268,9 @@
       this.fallen = -1;
       this.scenes = [];
       this.cinema = true;        // режиссура боя: камера, затемнение, стоп-кадры
-      this.cam = { x: 0, y: 0, z: 1, dim: 0, dx: 0, dy: 0, dr: 0 };
+      this.cam = { x: 0, y: 0, z: 1, dim: 0, dx: 0, dy: 0, dr: 0, tilt: 0 };
+      this.tilt = false;         // объёмный вид (2.5D)
+      this._T0 = null;
       this.camPunch = 0;         // короткий «толчок» камеры при ударе
       this.clock = 0;            // время цикла отрисовки, мс
       this.decals = [];          // следы на клетках после взятий
@@ -292,14 +301,18 @@
     resize() {
       const size = Math.floor(this.canvas.clientWidth || this.canvas.parentElement.clientWidth);
       if (!size) return;
+      // в объёмном виде холст шире, чем высота; плоская доска внутри — всё так же size × size
+      const H = this.tilt ? Math.floor(this.canvas.clientHeight || size) : size;
       const dpr = root.devicePixelRatio || 1;
-      if (size === this.size && dpr === this.dpr && this.canvas.width === Math.round(size * dpr)) return;
+      if (size === this.size && H === this.H && dpr === this.dpr && this.canvas.width === Math.round(size * dpr) && this.canvas.height === Math.round(H * dpr)) return;
       this.dpr = dpr;
       this.size = size;
+      this.W = size; this.H = H;
       this.sq = size / 8;
       this.canvas.width = Math.round(size * dpr);
-      this.canvas.height = Math.round(size * dpr);
+      this.canvas.height = Math.round(H * dpr);
       if (this.cam.z === 1) { this.cam.x = size / 2; this.cam.y = size / 2; }
+      this._fit();
       this.render();
     }
 
@@ -369,16 +382,18 @@
     _camStep(dt) {
       const c = this.cam, f = this._camTarget(), h = this.size / 2;
       const k = 1 - Math.exp(-dt / (f ? 150 : 200));
-      const tz = f ? f.z : 1, tx = f ? f.x : h, ty = f ? f.y : h;
+      const tf = f && this.tilt && f.box ? this._tiltFocus(f) : f;
+      const tz = f ? tf.z : 1, tx = f ? tf.x : h, ty = f ? tf.y : h;
       c.z += (tz - c.z) * k; c.x += (tx - c.x) * k; c.y += (ty - c.y) * k;
       c.dim += ((f ? 1 : 0) - c.dim) * k;
+      c.tilt += ((f && this.tilt ? 1 : 0) - c.tilt) * k;
       if (f) {
         if (c.dim < 0.05) { c.dx = f.dc.x; c.dy = f.dc.y; c.dr = f.dc.r; }
         else { c.dx += (f.dc.x - c.dx) * k; c.dy += (f.dc.y - c.dy) * k; c.dr += (f.dc.r - c.dr) * k; }
       }
       this.camPunch = this.camPunch > 0.001 ? this.camPunch * Math.exp(-dt / 90) : 0;
-      if (!f && Math.abs(c.z - 1) < 0.002 && Math.abs(c.x - h) < 0.5 && Math.abs(c.y - h) < 0.5 && c.dim < 0.01 && !this.camPunch) {
-        c.z = 1; c.x = h; c.y = h; c.dim = 0;
+      if (!f && Math.abs(c.z - 1) < 0.002 && Math.abs(c.x - h) < 0.5 && Math.abs(c.y - h) < 0.5 && c.dim < 0.01 && c.tilt < 0.01 && !this.camPunch) {
+        c.z = 1; c.x = h; c.y = h; c.dim = 0; c.tilt = 0;
         return true;
       }
       return false;
@@ -422,38 +437,215 @@
       requestAnimationFrame(() => this.render());
     }
 
-    /* --------------------------- Отрисовка --------------------------- */
-    render() {
-      this.pending = false;
-      const ctx = this.ctx, S = this.sq, th = this.theme, size = this.size;
-      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = th.frame;
-      ctx.fillRect(0, 0, size, size);
+    /* ---------------------- Объёмный вид (2.5D) ---------------------- */
+    /*
+     * Доска лежит в перспективе: дальний край меньше ближнего, пол сжат по высоте.
+     * Всё, что лежит на полу (клетки, подсветка, следы) и все эффекты рисуются как раньше
+     * в плоских координатах доски на внутренний холст, который потом переносится на экран
+     * полосками с перспективой. Фигуры и спрайты рисуются отдельно: каждая стоит
+     * вертикально на своей опоре и уменьшается с удалением (не сплющивается).
+     */
+    setTilt(on) {
+      on = !!on;
+      if (this.tilt === on) return;
+      this.tilt = on;
+      if (this.canvas.parentElement) this.canvas.parentElement.classList.toggle('tilt', on);
+      if (root.document) root.document.body.classList.toggle('view3d', on);
+      this.resize();
+      this._fit();
+      this.requestRender();
+      // пол для наезда камеры — заранее, чтобы первое взятие не запнулось
+      if (on) setTimeout(() => { if (this.tilt) this._bgImage(this.theme, Math.round(this.size * this.dpr * 2)); }, 600);
+    }
+    /** Подобрать масштаб и положение доски в перспективе под размер холста. */
+    _fit() {
+      const n = this.size, S = this.sq, F = S * FRAME;
+      this._T = { p: TILT.p, c: TILT.c, G: 1, Xc: 0, Yn: 0, n };
+      const near = n + F;
+      const w = (n + 2 * F) / this._q(near);
+      const yb = this.proj(0, near).y + S * SLAB * this.bscale(near) + S * 0.12;
+      const g = S * (0.5 + GROUND);
+      const yt = Math.min(this.proj(0, -F).y, this.proj(0, g).y - S * 1.02 * this.bscale(g));
+      const span = yb - yt;
+      const W = this.W || n, H = this.H || n;
+      const G = Math.min(0.97 * W / w, 0.96 * H / span);
+      this._T0 = { G, Xc: W / 2, Yn: (H - span * G) / 2 - yt * G };
+      this._tparams();
+    }
+    /** Текущие параметры перспективы: во время боя камера опускается ниже. */
+    _tparams() {
+      if (!this._T0) this._fit();
+      const t = this.cam.tilt || 0, T0 = this._T0;
+      this._T = { p: TILT.p + (TILT_CAM.p - TILT.p) * t, c: TILT.c + (TILT_CAM.c - TILT.c) * t, G: T0.G, Xc: T0.Xc, Yn: T0.Yn, n: this.size };
+    }
+    /** Во сколько раз точка на строке y дальше ближнего края. */
+    _q(y) { const T = this._T; return Math.max(0.05, 1 + T.p * (1 - y / T.n)); }
+    /** Точка пола (координаты плоской доски) → экран (без камеры). */
+    proj(x, y) {
+      const T = this._T, q = this._q(y);
+      return { x: T.Xc + T.G * (x - T.n / 2) / q, y: T.Yn - T.G * T.c * T.n * (1 - 1 / q) / T.p };
+    }
+    /** Масштаб фигуры, стоящей на строке y. */
+    bscale(y) { return this._T.G / this._q(y); }
+    unprojY(Y) {
+      const T = this._T;
+      const iq = Math.max(0.03, 1 - (T.Yn - Y) * T.p / (T.G * T.c * T.n));
+      return T.n * (1 - (1 / iq - 1) / T.p);
+    }
+    /** Экран (без камеры) → точка пола. */
+    unproj(X, Y) {
+      const T = this._T, y = this.unprojY(Y);
+      return { x: T.n / 2 + (X - T.Xc) * this._q(y) / T.G, y };
+    }
+    _ground(s) { return { x: s.x + (s.ox || 0), y: s.y + GROUND * this.sq }; }
+    /** Точка, нарисованная вместе со спрайтом s → точка доски, которая в объёме окажется там же. */
+    lift(s, x, y) {
+      if (!this.tilt) return { x, y };
+      const gp = this._ground(s), g = this.proj(gp.x, gp.y), K = this.bscale(gp.y);
+      return this.unproj(g.x + K * (x - gp.x), g.y + K * (y - gp.y));
+    }
+    /** Обратно к lift: точка доски → в систему спрайта s. */
+    unlift(s, x, y) {
+      if (!this.tilt) return { x, y };
+      const gp = this._ground(s), g = this.proj(gp.x, gp.y), K = this.bscale(gp.y), p = this.proj(x, y);
+      return { x: gp.x + (p.x - g.x) / K, y: gp.y + (p.y - g.y) / K };
+    }
+    /** Опора спрайта: осколки и частицы с такой опорой рисуются в объёме вместе с ним. */
+    anchor(s) { return this.tilt ? this._ground(s) : null; }
 
+    /** Наезд камеры в объёме: место боя (рамка в координатах доски) должно заполнить кадр. */
+    _tiltFocus(f) {
+      const [x0, y0, x1, y1] = f.box, S = this.sq;
+      // опоры фигур — у нижнего края рамки, головы — над дальними опорами на высоту фигуры
+      const yf = y0 + S * 1.5, yn = y1 - S * 0.35;
+      const a = this.proj(x0, yn), b = this.proj(x1, yn), c = this.proj(x0, yf), d = this.proj(x1, yf);
+      const top = Math.min(c.y, d.y) - S * 1.1 * this.bscale(yf), bot = Math.max(a.y, b.y);
+      const l = Math.min(a.x, c.x), r = Math.max(b.x, d.x);
+      let z = Math.min(f.zmax * 1.45, this.W / (r - l), this.H / (bot - top));
+      if (z < 1.12) z = 1;
+      const m = this.unproj((l + r) / 2, (top + bot) / 2);
+      return { z, x: m.x, y: m.y };
+    }
+    /** Видимая на экране часть плоской доски и сколько точек холста нужно на единицу доски. */
+    _visible() {
+      const tc = this._tc, n = this.size, S = this.sq, T = this._T, dpr = this.dpr;
+      const X0 = -tc.ox / tc.z, X1 = (this.W - tc.ox) / tc.z, Y0 = -tc.oy / tc.z, Y1 = (this.H - tc.oy) / tc.z;
+      const y0 = Math.max(-S * 3, this.unprojY(Y0) - S * 0.1), y1 = Math.min(n + S * 1.2, this.unprojY(Y1) + S * 0.1);
+      let x0 = Infinity, x1 = -Infinity;
+      for (const y of [y0, y1]) {
+        const q = this._q(y);
+        for (const X of [X0, X1]) { const x = n / 2 + (X - T.Xc) * q / T.G; x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+      }
+      x0 = Math.max(-S * 1.6, x0 - S * 0.1); x1 = Math.min(n + S * 1.6, x1 + S * 0.1);
+      if (!(x1 > x0 && y1 > y0)) return null;
+      // чётко у ближнего края видимой части; холст не больше 4096 точек
+      let r = dpr * tc.z * T.G / this._q(y1);
+      r = Math.min(r, 4096 / (x1 - x0), 4096 / (y1 - y0));
+      return { x0, y0, x1, y1, r };
+    }
+    /** Внутренний холст для видимой части плоской доски (растёт, но не сжимается). */
+    _flat(name, V) {
+      const w = Math.ceil((V.x1 - V.x0) * V.r), h = Math.ceil((V.y1 - V.y0) * V.r);
+      const fl = this._flats || (this._flats = {});
+      let F = fl[name];
+      if (!F) { const c = document.createElement('canvas'); F = fl[name] = { c, g: c.getContext('2d') }; }
+      if (F.c.width < w || F.c.height < h) {
+        F.c.width = Math.max(F.c.width, Math.ceil(w / 128) * 128);
+        F.c.height = Math.max(F.c.height, Math.ceil(h / 128) * 128);
+      }
+      F.V = V; F.w = w; F.h = h;
+      const g = F.g;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+      g.clearRect(0, 0, w + 2, h + 2);
+      g.setTransform(V.r, 0, 0, V.r, -V.x0 * V.r, -V.y0 * V.r);
+      return F;
+    }
+    /** Перенести внутренний холст на экран полосками по одной точке экрана. */
+    _warp(ctx, F, op) {
+      const n = this.size, dpr = this.dpr, tc = this._tc, V = F.V, r = V.r, src = F.c, T = this._T;
+      const top = this.proj(0, V.y0).y, bot = this.proj(0, V.y1).y;
+      const j0 = Math.max(0, Math.floor((top * tc.z + tc.oy) * dpr));
+      const j1 = Math.min(this.canvas.height, Math.ceil((bot * tc.z + tc.oy) * dpr));
+      if (j1 <= j0) return;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = op || 'source-over';
+      const W = F.w, H = F.h, xl0 = V.x0 - n / 2, xr0 = V.x1 - n / 2;
+      let ya = this.unprojY((j0 / dpr - tc.oy) / tc.z);
+      for (let j = j0; j < j1; j++) {
+        const yb = this.unprojY(((j + 1) / dpr - tc.oy) / tc.z);
+        let sy = (ya - V.y0) * r, sh = (yb - ya) * r;
+        if (sy < 0) { sh += sy; sy = 0; }
+        if (sy + sh > H) sh = H - sy;
+        if (sh > 0.01) {
+          const q = this._q((ya + yb) / 2);
+          const xl = ((T.Xc + T.G * xl0 / q) * tc.z + tc.ox) * dpr, xr = ((T.Xc + T.G * xr0 / q) * tc.z + tc.ox) * dpr;
+          ctx.drawImage(src, 0, sy, W, sh, xl, j, xr - xl, 1);
+        }
+        ya = yb;
+      }
+      ctx.restore();
+    }
+    /** Рамка вокруг доски (рисуется на полу, в плоских координатах). */
+    _frameFlat(g, th) {
+      const S = this.sq, n = this.size, F = S * FRAME;
+      const lg = g.createLinearGradient(-F, -F, n + F, n + F);
+      lg.addColorStop(0, shade(th.frame, 0.34)); lg.addColorStop(0.3, shade(th.frame, 0.1));
+      lg.addColorStop(0.65, th.frame); lg.addColorStop(1, shade(th.frame, -0.3));
+      g.fillStyle = lg; g.fillRect(-F, -F, n + 2 * F, n + 2 * F);
+      const e = S * 0.03;
+      g.strokeStyle = shade(th.frame, 0.5, 0.55); g.lineWidth = e;
+      g.strokeRect(-F + e / 2, -F + e / 2, n + 2 * F - e, n + 2 * F - e);
+      g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = S * 0.05;
+      g.strokeRect(-S * 0.025, -S * 0.025, n + S * 0.05, n + S * 0.05);
+    }
+    /** Торец доски и её тень на столе (экранные координаты без камеры). */
+    _slab(ctx, th) {
+      const S = this.sq, n = this.size, F = S * FRAME, tc = this._tc;
+      const a = this.proj(-F, -F), b = this.proj(n + F, -F), c = this.proj(n + F, n + F), d = this.proj(-F, n + F);
+      const T = S * SLAB * this.bscale(n + F);
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = S * 0.45 * this.dpr * tc.z;
+      ctx.shadowOffsetY = S * 0.2 * this.dpr * tc.z;
+      ctx.fillStyle = shade(th.frame, -0.5);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y + T); ctx.lineTo(d.x, d.y + T); ctx.closePath(); ctx.fill();
+      ctx.restore();
+      const g = ctx.createLinearGradient(0, d.y, 0, d.y + T);
+      g.addColorStop(0, shade(th.frame, 0.25)); g.addColorStop(0.12, shade(th.frame, -0.05)); g.addColorStop(1, shade(th.frame, -0.6));
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(d.x, d.y - 1); ctx.lineTo(c.x, c.y - 1); ctx.lineTo(c.x, c.y + T); ctx.lineTo(d.x, d.y + T); ctx.closePath(); ctx.fill();
+    }
+
+    /* --------------------------- Отрисовка --------------------------- */
+    _shake() {
       let sh = null;
       for (const sc of this.scenes) { const o = sc.shakeOffset(); if (o) sh = o; }
-      ctx.save();
-      if (sh) ctx.translate(sh.x, sh.y);
-      // камера: наезд на место боя (края доски не выходят за кадр)
-      const cam = this.cam, cz = cam.z * (1 + this.camPunch);
-      if (cz > 1.0005) {
-        const half = size / (2 * cz);
-        const cx = Math.min(size - half, Math.max(half, cam.x)), cy = Math.min(size - half, Math.max(half, cam.y));
-        ctx.translate(size / 2, size / 2); ctx.scale(cz, cz); ctx.translate(-cx, -cy);
-        this._vt = { z: cz, cx, cy };
-      } else this._vt = null;
-
-      // клетки (текстура, свет и тени — один раз в кэш)
-      const px = Math.round(size * this.dpr);
+      return sh;
+    }
+    _bgImage(th, px) {
+      // кэш на два размера: обычный и для наезда камеры
       const bgKey = [th.light, th.dark, th.texture, px].join('|');
-      if (this._bgKey !== bgKey) { this._bg = boardBackground(th, px); this._bgKey = bgKey; }
-      ctx.drawImage(this._bg, 0, 0, size, size);
+      const bc = this._bgs || (this._bgs = new Map());
+      let bg = bc.get(bgKey);
+      if (!bg) {
+        bg = boardBackground(th, px);
+        if (bc.size > 3) bc.delete(bc.keys().next().value);
+        bc.set(bgKey, bg);
+      }
+      this._bg = bg;
       if (th.frame !== this._frame && this.canvas.parentElement) {
         this._frame = th.frame;
         this.canvas.parentElement.style.setProperty('--frame', th.frame);
       }
+      return this._bg;
+    }
+    /** Пол: клетки, подсветка, координаты, следы, возможные ходы, эффекты под фигурами. */
+    _floor(ctx, th, px, tilt) {
+      const S = this.sq, size = this.size;
+      ctx.drawImage(this._bgImage(th, px), 0, 0, size, size);
 
       const fillSq = (sq, color, ring) => {
         const c = this.center(sq);
@@ -516,10 +708,10 @@
         }
       }
 
-      for (const sc of this.scenes) sc.drawEffects(ctx, 'under');
-
-      // фигуры и спрайты анимаций — одним списком сверху вниз,
-      // чтобы ближняя к зрителю фигура перекрывала дальнюю
+      for (const sc of this.scenes) sc.drawEffects(ctx, 'under', tilt ? null : undefined);
+    }
+    /** Фигуры и спрайты анимаций — одним списком сверху вниз: ближняя к зрителю перекрывает дальнюю. */
+    _items() {
       const hidden = new Set();
       for (const sc of this.scenes) if (!sc.finished) sc.hidden.forEach(x => hidden.add(x));
       const dragFrom = this.drag && this.drag.started ? this.drag.from : -1;
@@ -532,24 +724,67 @@
       }
       for (const sc of this.scenes) for (const s of sc.sprites) items.push({ layer: s.layer, y: s.y, s, sc, k: 1 });
       items.sort((a, b) => (a.layer - b.layer) || (a.y - b.y) || (a.k - b.k));
-      for (const it of items) {
-        if (it.s) { it.sc.drawSprite(ctx, it.s); continue; }
-        const info = LC.pieceInfo(it.p);
-        const img = this.pieceImage(info.type, info.color);
-        const c = this.center(it.sq);
-        if (it.sq === this.fallen) {
-          ctx.save();
-          ctx.translate(c.x, c.y + S * 0.4);
-          ctx.rotate(info.color === 'w' ? -1.35 : 1.35);
-          ctx.drawImage(img, -S / 2, -S * 0.9, S, S);
-          ctx.restore();
-        } else if (it.sq === this.selected && LC.Gfx) {
-          // выбранная фигура чуть приподнята над доской
-          LC.Gfx.softShadow(ctx, c.x + S * 0.05, c.y + S * 0.4, S * 0.34, S * 0.085, 0.3);
-          ctx.drawImage(img, c.x - S / 2, c.y - S / 2 - S * 0.06, S, S);
-        } else {
-          ctx.drawImage(img, c.x - S / 2, c.y - S / 2, S, S);
-        }
+      return items;
+    }
+    /** Фигура, стоящая на клетке (не спрайт анимации). */
+    _drawPiece(ctx, it) {
+      const S = this.sq;
+      const info = LC.pieceInfo(it.p);
+      const img = this.pieceImage(info.type, info.color);
+      const c = this.center(it.sq);
+      if (it.sq === this.fallen) {
+        ctx.save();
+        ctx.translate(c.x, c.y + S * 0.4);
+        ctx.rotate(info.color === 'w' ? -1.35 : 1.35);
+        ctx.drawImage(img, -S / 2, -S * 0.9, S, S);
+        ctx.restore();
+      } else if (it.sq === this.selected && LC.Gfx) {
+        // выбранная фигура чуть приподнята над доской
+        LC.Gfx.softShadow(ctx, c.x + S * 0.05, c.y + S * 0.4, S * 0.34, S * 0.085, 0.3);
+        ctx.drawImage(img, c.x - S / 2, c.y - S / 2 - S * 0.06, S, S);
+      } else {
+        ctx.drawImage(img, c.x - S / 2, c.y - S / 2, S, S);
+      }
+    }
+    _drawDrag(ctx) {
+      if (!this.drag || !this.drag.started) return;
+      const p = this.board[this.drag.from];
+      if (!p) return;
+      const S = this.sq, info = LC.pieceInfo(p);
+      const img = this.pieceImage(info.type, info.color);
+      const k = S * 1.15;
+      ctx.drawImage(img, this.drag.x - k / 2, this.drag.y - k * 0.62, k, k);
+    }
+
+    render() {
+      this.pending = false;
+      if (this.tilt) { this._renderTilt(); return; }
+      const ctx = this.ctx, S = this.sq, th = this.theme, size = this.size;
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = th.frame;
+      ctx.fillRect(0, 0, size, size);
+
+      const sh = this._shake();
+      ctx.save();
+      if (sh) ctx.translate(sh.x, sh.y);
+      // камера: наезд на место боя (края доски не выходят за кадр)
+      const cam = this.cam, cz = cam.z * (1 + this.camPunch);
+      if (cz > 1.0005) {
+        const half = size / (2 * cz);
+        const cx = Math.min(size - half, Math.max(half, cam.x)), cy = Math.min(size - half, Math.max(half, cam.y));
+        ctx.translate(size / 2, size / 2); ctx.scale(cz, cz); ctx.translate(-cx, -cy);
+        this._vt = { z: cz, cx, cy };
+      } else this._vt = null;
+      this._tc = null;
+
+      // клетки (текстура, свет и тени — один раз в кэш)
+      this._floor(ctx, th, Math.round(size * this.dpr), false);
+
+      for (const it of this._items()) {
+        if (it.s) it.sc.drawSprite(ctx, it.s);
+        else this._drawPiece(ctx, it);
       }
       // затемнение доски вокруг места боя
       if (cam.dim > 0.01) {
@@ -565,17 +800,120 @@
       for (const a of this.arrows) this._arrow(ctx, a.from, a.to, a.color || th.arrow);
 
       // перетаскиваемая фигура
-      if (this.drag && this.drag.started) {
-        const p = this.board[this.drag.from];
-        if (p) {
-          const info = LC.pieceInfo(p);
-          const img = this.pieceImage(info.type, info.color);
-          const k = S * 1.15;
-          ctx.drawImage(img, this.drag.x - k / 2, this.drag.y - k * 0.62, k, k);
-        }
-      }
+      this._drawDrag(ctx);
       ctx.restore();
       for (const sc of this.scenes) sc.drawFlashes(ctx, size, size);
+    }
+
+    /** Объёмный вид: пол в перспективе, фигуры стоят на нём. */
+    _renderTilt() {
+      const ctx = this.ctx, S = this.sq, th = this.theme, n = this.size, dpr = this.dpr;
+      this._tparams();
+      this._vt = null;
+      // камера (в экранных координатах): наезд на место боя, толчок и тряска
+      const sh = this._shake();
+      const cam = this.cam, cz = cam.z * (1 + this.camPunch);
+      const W = this.W, H = this.H;
+      let z = 1, cx = W / 2, cy = H / 2;
+      if (cz > 1.0005) {
+        const fp = this.proj(cam.x, cam.y), hw = W / (2 * cz), hh = H / (2 * cz);
+        z = cz; cx = Math.min(W - hw, Math.max(hw, fp.x)); cy = Math.min(H - hh, Math.max(hh, fp.y));
+      }
+      const tc = this._tc = { z, ox: (sh ? sh.x : 0) + W / 2 - cx * z, oy: (sh ? sh.y : 0) + H / 2 - cy * z };
+      const base = () => ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * tc.ox, dpr * tc.oy);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      base();
+      this._slab(ctx, th);
+
+      // пол
+      const V = this._visible();
+      if (V) {
+        const FL = this._flat('floor', V);
+        this._frameFlat(FL.g, th);
+        this._floor(FL.g, th, Math.round(n * dpr * (V.r > dpr * 1.3 ? 2 : 1)), true);
+        this._warp(ctx, FL);
+      }
+
+      // фигуры стоят на своих опорах
+      base();
+      const bill = (gx, gy) => {
+        const p = this.proj(gx, gy), K = this.bscale(gy);
+        ctx.translate(p.x, p.y); ctx.scale(K, K); ctx.translate(-gx, -gy);
+      };
+      const drawn = new Set();
+      for (const it of this._items()) {
+        ctx.save();
+        if (it.s) {
+          const s = it.s, g = this._ground(s);
+          bill(g.x, g.y);
+          it.sc.drawEffects(ctx, 'under', s);
+          it.sc.drawSprite(ctx, s);
+          it.sc.drawEffects(ctx, 'over', s);
+          drawn.add(s);
+        } else {
+          const c = this.center(it.sq);
+          bill(c.x, c.y + GROUND * S);
+          this._drawPiece(ctx, it);
+        }
+        ctx.restore();
+      }
+      // слои, привязанные к спрайту, которого уже нет на сцене
+      for (const sc of this.scenes) {
+        const rest = new Set();
+        for (const e of sc.effects) if (e.anchor && !drawn.has(e.anchor)) rest.add(e.anchor);
+        for (const s of rest) {
+          ctx.save(); const g = this._ground(s); bill(g.x, g.y);
+          sc.drawEffects(ctx, 'under', s); sc.drawEffects(ctx, 'over', s);
+          ctx.restore();
+        }
+      }
+      // затемнение вокруг места боя
+      if (cam.dim > 0.01) {
+        const p = this.proj(cam.dx, cam.dy), K = this.bscale(cam.dy);
+        ctx.save();
+        ctx.translate(p.x, p.y); ctx.scale(1, this._T.c);
+        const r0 = cam.dr * K, g = ctx.createRadialGradient(0, 0, r0, 0, 0, r0 + S * 1.7 * K);
+        g.addColorStop(0, 'rgba(6,5,10,0)'); g.addColorStop(1, `rgba(6,5,10,${(0.58 * cam.dim).toFixed(3)})`);
+        ctx.fillStyle = g; ctx.fillRect(-n * 3, -n * 3, n * 6, n * 6);
+        ctx.restore();
+      }
+
+      // эффекты, частицы, осколки и стрелки — на плоской доске, переносятся в перспективу
+      if (V && (this.scenes.length || this.arrows.length)) {
+        const N = this._flat('over', V), A = this._flat('add', V);
+        for (const sc of this.scenes) sc.drawFrags(N.g, f => !f.bb);
+        for (const sc of this.scenes) sc.drawEffects(N.g, 'over', null);
+        for (const sc of this.scenes) sc.drawParticles(N.g, p => !p.bb && p.blend !== 'lighter');
+        for (const sc of this.scenes) sc.drawParticles(A.g, p => !p.bb && p.blend === 'lighter');
+        for (const a of this.arrows) this._arrow(N.g, a.from, a.to, a.color || th.arrow);
+        this._warp(ctx, N);
+        this._warp(ctx, A, 'lighter');
+        // осколки и частицы с опорой — в объёме, вместе со спрайтом, из которого вылетели
+        base();
+        for (const sc of this.scenes) {
+          const groups = new Set();
+          for (const f of sc.frags) if (f.bb) groups.add(f.bb);
+          for (const p of sc.particles) if (p.bb) groups.add(p.bb);
+          for (const bb of groups) {
+            ctx.save(); bill(bb.x, bb.y);
+            sc.drawFrags(ctx, f => f.bb === bb);
+            sc.drawParticles(ctx, p => p.bb === bb);
+            ctx.restore();
+          }
+        }
+      }
+
+      // перетаскиваемая фигура
+      if (this.drag && this.drag.started) {
+        base();
+        bill(this.drag.x, this.drag.y + GROUND * S);
+        this._drawDrag(ctx);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (const sc of this.scenes) sc.drawFlashes(ctx, W, H);
     }
 
     _arrow(ctx, from, to, color) {
@@ -602,16 +940,43 @@
     }
     _xy(e) {
       const r = this.canvas.getBoundingClientRect();
-      const x = (e.clientX - r.left) * (this.size / r.width), y = (e.clientY - r.top) * (this.size / r.height);
+      const x = (e.clientX - r.left) * ((this.W || this.size) / r.width), y = (e.clientY - r.top) * ((this.H || this.size) / r.height);
+      if (this.tilt && this._tc) {
+        const tc = this._tc, X = (x - tc.ox) / tc.z, Y = (y - tc.oy) / tc.z;
+        const p = this.unproj(X, Y);
+        p.X = X; p.Y = Y;
+        return p;
+      }
       const v = this._vt;
       if (!v) return { x, y };
       return { x: (x - this.size / 2) / v.z + v.cx, y: (y - this.size / 2) / v.z + v.cy };
+    }
+    /** Клетка под указателем. В объёме фигура может закрывать головой клетку за собой — тогда выбирается она,
+     *  но если фигура уже выбрана, а клетка на полу — её возможный ход, ход важнее чужой головы. */
+    _pick(p) {
+      const floor = this.sqAt(p.x, p.y);
+      if (!this.tilt || p.X === undefined) return floor;
+      const S = this.sq;
+      let hit = -1, best = -Infinity;
+      for (let s = 0; s < 120; s++) {
+        if (s & 0x88) { s += 7; continue; }
+        if (!this.board[s]) continue;
+        const c = this.center(s), gy = c.y + GROUND * S;
+        const g = this.proj(c.x, gy), K = this.bscale(gy) * S;
+        if (p.X > g.x - 0.3 * K && p.X < g.x + 0.3 * K && p.Y > g.y - 0.84 * K && p.Y < g.y + 0.04 * K && gy > best) { best = gy; hit = s; }
+      }
+      const isT = sq => this.targets.some(t => t.to === sq);
+      if (this.targets.length) {
+        if (hit >= 0 && isT(hit)) return hit;
+        if (floor >= 0 && isT(floor)) return floor;
+      }
+      return hit >= 0 ? hit : floor;
     }
     _down(e) {
       if (e.button === 2) { this.arrows = []; this.clearSelection(); return; }
       if (this.isAnimating()) { this.fastForward(); return; }
       if (!this.interactive) { if (this.handlers.blocked) this.handlers.blocked(); return; }
-      const p = this._xy(e), sq = this.sqAt(p.x, p.y);
+      const p = this._xy(e), sq = this._pick(p);
       if (sq < 0) return;
       if (this.selected >= 0 && sq !== this.selected && this.targets.some(t => t.to === sq)) {
         const from = this.selected;
@@ -645,7 +1010,7 @@
       if (!d) return;
       this.drag = null; this.hover = -1;
       if (d.started) {
-        const p = this._xy(e), sq = this.sqAt(p.x, p.y);
+        const p = this._xy(e), sq = this._pick(p);
         if (sq >= 0 && sq !== d.from && this.targets.some(t => t.to === sq)) {
           this.clearSelection();
           this.handlers.move && this.handlers.move(d.from, sq);
