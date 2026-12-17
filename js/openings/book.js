@@ -43,13 +43,15 @@
       this.tree = new Map();
       this.errors = [];
       const D = LC.OpeningData;
+      // перевод названий, идей и пояснений на язык интерфейса (свои линии не переводятся)
+      const TR = (LC.OpeningI18n && LC.I18N && LC.OpeningI18n[LC.I18N.lang]) || null;
       for (const [moves, name] of D.NAMES) {
         const r = replay(moves.split(' '));
         if (r.error) { this.errors.push(moves); continue; }
-        this.named.set(r.keys[r.keys.length - 1], { name, family: null });
+        this.named.set(r.keys[r.keys.length - 1], { name: (TR && TR.names[name]) || name, family: null });
       }
       const user = this.userFamilies().map(f => Object.assign({ user: true }, f));
-      this.families = D.FAMILIES.concat(user).map(f => this._prepFamily(f));
+      this.families = D.FAMILIES.concat(user).map(f => this._prepFamily(f, !f.user && TR ? TR.families[f.id] : null));
       for (const f of this.families) {
         for (const l of f.lines) {
           if (l.error) continue;
@@ -70,12 +72,17 @@
       return this;
     },
 
-    _prepFamily(f) {
+    /** tr — перевод семейства: [название, идея, [[название линии, пояснение], ...]]. */
+    _prepFamily(f, tr) {
       const fam = Object.assign({}, f);
+      if (tr) { fam.name = tr[0]; fam.idea = tr[1]; }
       fam.lines = (f.lines || []).map((l, idx) => {
         const p = parseLine(l.moves);
         const r = replay(p.sans);
-        const line = Object.assign({}, l, { idx, sans: r.norm, defPly: Math.min(p.defPly, r.norm.length), keys: r.keys });
+        // key — исходное название линии: по нему хранится прогресс тренировок на любом языке
+        const line = Object.assign({}, l, { key: l.name, idx, sans: r.norm, defPly: Math.min(p.defPly, r.norm.length), keys: r.keys });
+        const lt = tr && tr[2] && tr[2][idx];
+        if (lt) { line.name = lt[0]; line.note = lt[1] || l.note; }
         if (r.error) { line.error = r.error; this.errors.push(f.name + ' / ' + l.name + ': ' + r.error); }
         return line;
       }).filter(l => l.sans.length);
@@ -133,7 +140,16 @@
       this.done = false;
     }
 
-    stat(line) { return this.stats[line.name] || { box: 0, ok: 0, fail: 0, last: 0 }; }
+    stat(line) { return this.stats[line.key] || { box: 0, ok: 0, fail: 0, last: 0 }; }
+
+    /** Подменить семейство и линии на пересобранные (после смены языка). */
+    relink(family) {
+      if (!family) return;
+      const swap = l => (l && family.lines.find(x => x.idx === l.idx)) || l;
+      this.family = family;
+      this.lines = this.lines.map(swap);
+      this.target = swap(this.target);
+    }
 
     consistent(path) {
       return this.lines.filter(l => l.sans.length > path.length && path.every((s, i) => l.sans[i] === s));
@@ -199,7 +215,7 @@
         st.box = clean ? Math.min(5, st.box + 1) : Math.max(0, Math.min(st.box - 1, 1));
         if (clean) st.ok++; else st.fail++;
         st.last = Date.now();
-        this.stats[line.name] = st;
+        this.stats[line.key] = st;
         LC.KV.set(this.statsKey, this.stats);
       }
       this.done = true;
@@ -209,8 +225,8 @@
     static progress(family) {
       const stats = LC.KV.get('train.' + family.id, {});
       const lines = family.lines.filter(l => !l.error);
-      const mastered = lines.filter(l => (stats[l.name] || {}).box >= 3).length;
-      const seen = lines.filter(l => stats[l.name]).length;
+      const mastered = lines.filter(l => (stats[l.key] || {}).box >= 3).length;
+      const seen = lines.filter(l => stats[l.key]).length;
       return { total: lines.length, mastered, seen, stats };
     }
   }

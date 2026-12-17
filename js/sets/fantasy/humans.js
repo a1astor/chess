@@ -789,7 +789,7 @@
     await a.animate(frog, { scale: 1 }, 280, 'outBack');
     frog.blink = true; await a.wait(130); frog.blink = false;
     a.sound('croak');
-    a.emit({ x: frog.x, y: frog.y - S * 0.25, vy: -28 * u, shape: 'text', text: 'Ква!', size: 12 * u, color: '#ffffff', life: 900, fadeStart: 0.6 });
+    a.emit({ x: frog.x, y: frog.y - S * 0.25, vy: -28 * u, shape: 'text', text: LC.t ? LC.t('fx.croak') : 'Ква!', size: 12 * u, color: '#ffffff', life: 900, fadeStart: 0.6 });
     K.pose(a, s, { armF: { r: 0 }, handF: { r: 0 }, armB: { r: 0 }, body: { r: 0 }, head: { r: -0.1 } }, 300, 'inOutQuad');
     await a.wait(300);
     // упрыгивает прочь от чародейки (вдоль края — если впереди край доски)

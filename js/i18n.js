@@ -1,0 +1,422 @@
+/* ==========================================================================
+ *  Языки интерфейса: русский (исходный), английский, немецкий.
+ *    LC.t('ключ', {переменные})    — строка на текущем языке
+ *    LC.I18N.tx('ключ', запасной)  — перевод, если он есть, иначе запасной текст
+ *                                    (названия наборов, фракций, юнитов)
+ *    LC.I18N.set('en')             — сменить язык; LC.I18N.onChange(fn) — подписка
+ *  В разметке: data-i18n (текст), data-i18n-title, data-i18n-ph (placeholder),
+ *  data-i18n-html (разметка с <code>).
+ *  Значение может быть функцией (n) => строка — для чисел и падежей.
+ * ========================================================================== */
+(function (root) {
+  'use strict';
+  const LC = root.LC = root.LC || {};
+  const LANGS = { ru: 'Русский', en: 'English', de: 'Deutsch' };
+  const KEY = 'livingchess.lang';
+  const dict = { ru: {}, en: {}, de: {} };
+  const listeners = [];
+
+  function detect() {
+    try {
+      const s = root.localStorage && root.localStorage.getItem(KEY);
+      if (s && LANGS[JSON.parse(s)]) return JSON.parse(s);
+      // кто уже играл до появления языков, остаётся на русском
+      if (root.localStorage && root.localStorage.getItem('livingchess.settings')) return 'ru';
+    } catch (e) { /* нет хранилища */ }
+    const nav = root.navigator && ((root.navigator.languages && root.navigator.languages[0]) || root.navigator.language);
+    if (!nav) return 'ru';
+    const l = String(nav).toLowerCase().slice(0, 2);
+    if (l === 'de') return 'de';
+    if (l === 'ru' || l === 'uk' || l === 'be' || l === 'kk') return 'ru';
+    return 'en';
+  }
+  let lang = detect();
+
+  const fill = (s, v) => v ? s.replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m)) : s;
+  const out = (x, v) => typeof x === 'function' ? x(v || {}) : fill(x, v);
+
+  function t(key, v) {
+    let x = dict[lang][key];
+    if (x === undefined) x = dict.ru[key];
+    return x === undefined ? key : out(x, v);
+  }
+  function tx(key, fallback, v) {
+    const x = dict[lang][key];
+    return x === undefined ? fallback : out(x, v);
+  }
+
+  function apply(el) {
+    el = el || root.document;
+    if (!el || !el.querySelectorAll) return;
+    el.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = t(e.dataset.i18n); });
+    el.querySelectorAll('[data-i18n-html]').forEach(e => { e.innerHTML = t(e.dataset.i18nHtml); });
+    el.querySelectorAll('[data-i18n-title]').forEach(e => { e.title = t(e.dataset.i18nTitle); });
+    el.querySelectorAll('[data-i18n-ph]').forEach(e => { e.placeholder = t(e.dataset.i18nPh); });
+    if (el === root.document) { el.documentElement.lang = lang; el.title = t('app.title'); }
+  }
+
+  function set(l) {
+    if (!LANGS[l] || l === lang) return;
+    lang = l;
+    try { root.localStorage.setItem(KEY, JSON.stringify(l)); } catch (e) { /* */ }
+    if (root.document) apply(root.document);
+    listeners.forEach(fn => { try { fn(lang); } catch (e) { console.error(e); } });
+  }
+
+  LC.I18N = {
+    LANGS, dict, t, tx, apply, set,
+    get lang() { return lang; },
+    add(l, entries) { Object.assign(dict[l], entries); },
+    onChange(fn) { listeners.push(fn); },
+    /** Название в кавычках, принятых в языке. */
+    quote(s) { return t('q', { x: s }); }
+  };
+  LC.t = t;
+
+  /* =============================== Русский =============================== */
+  LC.I18N.add('ru', {
+    'app.title': 'Живые шахматы', 'q': '«{x}»',
+    'top.sound': 'Звук вкл/выкл', 'top.flip': 'Перевернуть доску (F)', 'top.lang': 'Язык',
+    'nav.start': 'В начало (Home)', 'nav.prev': 'Назад (←)', 'nav.play': 'Автопроигрывание с анимациями',
+    'nav.next': 'Вперёд (→)', 'nav.end': 'В конец (End)', 'nav.auto': '▶ Авто', 'nav.pause': '⏸ Пауза',
+    'tab.game': 'Партия', 'tab.db': 'База', 'tab.openings': 'Дебюты', 'tab.sets': 'Фигуры', 'tab.settings': 'Настройки',
+    'ng.mode': 'Режим', 'mode.ai': 'Против компьютера', 'mode.human': 'Два игрока',
+    'ng.color': 'Цвет', 'color.w': 'Белые', 'color.b': 'Чёрные', 'color.r': 'Случайно',
+    'ng.level': 'Уровень', 'ng.new': 'Новая партия',
+    'level.0': 'Новичок', 'level.1': 'Любитель', 'level.2': 'Клубный', 'level.3': 'Сильный', 'level.4': 'Мастер',
+    'btn.undo': '↶ Отменить ход', 'btn.hint': '💡 Подсказка', 'btn.draw': '½ Ничья', 'btn.resign': '⚑ Сдаться',
+    'btn.save': '💾 В базу', 'btn.addLine': '＋ В репертуар', 'btn.playFrom': '▶ Играть отсюда',
+    'ui.cancel': 'Отмена', 'ui.yes': 'Да', 'ui.close': 'Закрыть', 'ui.delete': 'Удалить', 'ui.all': 'Все', 'ui.error': 'Ошибка: {msg}',
+    'piece.p': 'Пешка', 'piece.n': 'Конь', 'piece.b': 'Слон', 'piece.r': 'Ладья', 'piece.q': 'Ферзь', 'piece.k': 'Король',
+
+    // партия
+    'result.1-0': 'Победа белых', 'result.0-1': 'Победа чёрных', 'result.1/2-1/2': 'Ничья', 'result.*': 'Партия не окончена',
+    'reason.checkmate': 'мат', 'reason.stalemate': 'пат', 'reason.material': 'недостаточно материала',
+    'reason.fifty': 'правило 50 ходов', 'reason.repetition': 'троекратное повторение', 'reason.resign': 'сдача',
+    'reason.agreement': 'ничья по соглашению', 'reason.timeout': 'время',
+    'player': 'Игрок', 'computer': 'Компьютер ({level})',
+    'hdr.vsAi': 'Партия с компьютером', 'hdr.twoPlayers': 'Партия двух игроков', 'hdr.game': 'Партия', 'hdr.continued': '{event} (продолжение)',
+    'toast.drawDeclined': 'Компьютер отклонил ничью', 'toast.searching': 'Ищу хороший ход…',
+    'banner.mate': 'Мат! {result}', 'banner.kingDown': 'Король повержен',
+    'toast.savedAuto': 'Партия сохранена в базу', 'toast.saved': 'Сохранено в базу', 'toast.saveFail': 'Не удалось сохранить: {msg}',
+    'status.thinking': 'Компьютер думает…', 'status.white': 'Ход белых', 'status.black': 'Ход чёрных', 'status.check': ' — шах!',
+    'status.view': 'Просмотр: полуход {ply} из {total}. ',
+    'mode.view': 'Просмотр партии', 'mode.study': 'Изучение дебюта', 'mode.train': 'Тренировка дебюта',
+    'start.pos': 'Начальная позиция', 'moves.none': 'Ходов пока нет', 'fx.croak': 'Ква!', 'bar.thinking': 'думает…',
+    'resign.title': 'Сдаться?', 'resign.text': 'Партия будет записана как поражение.', 'resign.ok': 'Сдаться',
+    'pgn.title': 'Запись партии', 'pgn.game': 'PGN партии', 'pgn.fen': 'FEN текущей позиции',
+    'pgn.copy': 'Скопировать PGN', 'pgn.download': 'Скачать .pgn', 'pgn.copied': 'PGN скопирован', 'pgn.copyFail': 'Не удалось скопировать',
+    'pgn.badFen': 'Неверный FEN в заголовке', 'pgn.badMove': 'Недопустимый ход «{san}» (полуход {n})',
+    'file.game': 'partiya.pgn', 'file.db': 'baza-partiy.pgn', 'file.backup': 'zhivye-shakhmaty-backup.json',
+    'playFrom.title': 'Играть с этой позиции',
+    'playFrom.text': 'Партия продолжится с текущего хода. Последующие ходы будут отброшены (в базе партия не изменится).',
+
+    // тренировка
+    'train.event': 'Тренировка: {name}', 'train.you': 'Вы', 'train.theory': 'Теория',
+    'train.noLines': 'В этом дебюте нет линий для тренировки.',
+    'train.yourMove': 'Ваш ход.', 'train.oppStarts': 'Соперник начинает…', 'train.oppMove': 'Ход соперника…',
+    'train.yourMoveN': v => `Ваш ход — по теории здесь ${v.n} ${v.n >= 5 ? 'продолжений' : 'продолжения'}, подойдёт любое.`,
+    'train.wrong': '{san} — не по теории. Ошибок: {n}.', 'train.seeArrow': ' Смотрите подсказку на доске.',
+    'train.hint': 'Подсказка: {san}',
+    'train.clean': 'Линия {name} пройдена без ошибок!', 'train.done': 'Линия {name} пройдена. Ошибок: {m}, подсказок: {h}.',
+    'study.position': 'Позиция варианта {name}.',
+    'train.youW': 'вы белыми', 'train.youB': 'вы чёрными',
+    'train.stats': 'Линий в тренировке: {n}. Ошибок: {m}, подсказок: {h}.',
+    'train.next': '▶ Следующая линия', 'train.again': '↻ Заново', 'train.finish': 'Завершить',
+
+    // база
+    'db.search': 'Поиск: игрок, турнир, дебют, год…', 'db.result': 'Результат',
+    'db.import': '📂 Импорт PGN', 'db.paste': 'Вставить PGN', 'db.export': '⬇ Экспорт', 'db.clear': 'Очистить',
+    'db.count': 'Партий в базе: {n}', 'db.found': ', найдено: {n}', 'db.none': 'Ничего не найдено',
+    'db.empty': 'База пуста. Сыграйте партию или импортируйте PGN.', 'db.moves': '{n} ход.',
+    'db.more': 'Показать ещё ({n})', 'db.readFail': 'Не удалось прочитать партию', 'db.delTitle': 'Удалить партию?',
+    'db.noGames': 'В файле нет партий', 'db.progress': 'Импорт: {i} / {n}', 'db.writeErr': 'Ошибка записи: {msg}',
+    'db.imported': 'Импортировано партий: {n}', 'db.skipped': ', пропущено с ошибками: {n}',
+    'db.addToDb': 'Добавить в базу', 'db.openNoSave': 'Открыть без сохранения', 'db.notRecognized': 'Партия не распознана',
+    'db.nothingExport': 'Нечего экспортировать', 'db.clearTitle': 'Очистить базу?',
+    'db.clearText': 'Будут удалены все партии ({n}). Сначала можно сделать экспорт.', 'db.clearOk': 'Удалить всё',
+    'db.unavailable': 'База недоступна: {msg}', 'db.samples': 'классика',
+
+    // дебюты
+    'op.search': 'Поиск дебюта или варианта…', 'op.forW': 'За белых', 'op.forB': 'За чёрных', 'op.mine': 'Мой репертуар',
+    'op.help': '«Изучить» — просмотр линии с пояснениями. «Тренировать» — вы играете за свою сторону, программа отвечает по теории. Линии, пройденные без ошибок, повторяются реже.',
+    'op.importRep': 'Импорт PGN в репертуар',
+    'op.emptyMine': 'Ваш репертуар пока пуст. Сыграйте ходы на доске и нажмите «В репертуар» на вкладке «Партия».',
+    'side.w': 'белыми', 'side.b': 'чёрными', 'side.forW': 'за белых', 'side.forB': 'за чёрных',
+    'op.sub': '{eco} · линий: {n} · освоено: {m}', 'op.level': 'Уровень освоения: {n} из 5', 'op.lineErr': 'Ошибка в линии: {err}',
+    'op.study': '📖 Изучить', 'op.train': '🎯 Тренировать', 'op.allLines': '🎯 Все линии ({side})',
+    'rep.needMoves': 'Сначала сделайте ходы на доске', 'rep.needStart': 'Линия должна начинаться с начальной позиции',
+    'rep.newSection': '— новый раздел —', 'rep.examplePh': 'Например: Мои дебюты за белых', 'rep.lineName': 'Название линии',
+    'rep.myLine': 'Моя линия', 'rep.iPlayW': 'Я играю белыми', 'rep.iPlayB': 'Я играю чёрными',
+    'rep.newName': 'Название нового раздела', 'rep.section': 'Раздел репертуара', 'rep.side': 'Сторона',
+    'rep.addTitle': 'Добавить в мой репертуар', 'rep.add': 'Добавить', 'rep.own': 'свой', 'rep.ownIdea': 'Ваши собственные линии.',
+    'rep.lineN': 'Линия {n}', 'rep.added': 'Линия добавлена в репертуар',
+    'rep.importPh': 'Вставьте PGN: каждая партия станет линией (берутся первые 30 полуходов)',
+    'rep.imported': 'Импортированный репертуар', 'rep.file': 'Файл PGN', 'rep.sectionName': 'Название раздела',
+    'rep.importOk': 'Импортировать', 'rep.repertoire': 'Репертуар', 'rep.importedIdea': 'Импортированные линии.',
+    'rep.noLines': 'Линии не найдены', 'rep.addedN': 'Добавлено линий: {n}',
+
+    // наборы
+    'sets.demoTitle': 'Просмотр анимаций взятия', 'sets.victim': 'Жертва', 'sets.attacker': 'Атакуют',
+    'sets.white': 'белые', 'sets.black': 'чёрные', 'sets.demoAll': '▶ Показать все анимации подряд',
+    'sets.ownTitle': 'Свой набор фигур',
+    'sets.ownHelp': 'Набор — это JS-файл, который вызывает <code>LC.Sets.register({...})</code>: рисует фигуры (или подгружает картинки) и задаёт анимации взятия для каждой фигуры. Шаблон — <code>js/sets/_template.js</code>, подробности — в README.md.',
+    'sets.load': '📂 Загрузить набор (.js)',
+    'sets.own': 'Своя анимация', 'sets.inherited': 'Унаследована', 'sets.remove': 'Удалить набор', 'sets.captures': '{piece} бьёт',
+    'sets.notSaved': 'Набор загружен, но не сохранён (мало места)', 'sets.loaded': 'Загружен набор: {names}',
+    'sets.noneRegistered': 'Файл выполнен, но новых наборов не зарегистрировано', 'sets.error': 'Ошибка в наборе «{name}»: {msg}',
+    'fantasy.desc': 'Белые — {w} ({wu}). Чёрные — {b} ({bu}). У каждого юнита своё взятие.',
+
+    // настройки
+    'st.board': 'Доска', 'st.theme': 'Тема доски', 'st.board3d': 'Объёмная доска (2.5D): перспектива, фигуры стоят на доске',
+    'st.useSetTheme': 'Использовать тему набора фигур (если есть)', 'st.coords': 'Показывать координаты',
+    'st.targets': 'Показывать возможные ходы', 'st.autoQueen': 'Автоматически превращать пешку в ферзя',
+    'st.anims': 'Анимации', 'st.animCaptures': 'Анимации взятия', 'st.animCinema': 'Режиссура боя: камера, затемнение, стоп-кадр удара',
+    'st.animMoves': 'Анимация обычных ходов', 'st.animReplay': 'Анимации при просмотре партий', 'st.speed': 'Скорость анимаций ',
+    'st.speedHelp': 'Щелчок по доске или пробел во время анимации — ускорить.',
+    'st.sound': 'Звук', 'st.sfx': 'Звуковые эффекты', 'st.volume': 'Громкость',
+    'st.player': 'Игрок', 'st.name': 'Ваше имя (для базы партий)', 'st.data': 'Данные', 'st.lang': 'Язык',
+    'st.backup': 'Резервная копия', 'st.restore': 'Восстановить', 'st.resetTraining': 'Сбросить прогресс дебютов',
+    'st.dataHelp': 'Данные хранятся в этом браузере. Резервная копия включает базу партий, репертуар, прогресс и свои наборы.',
+    'restore.title': 'Восстановить из копии?', 'restore.text': 'Текущая база партий и настройки будут заменены.',
+    'restore.done': 'Данные восстановлены, перезагрузка…',
+    'reset.title': 'Сбросить прогресс?', 'reset.text': 'Статистика тренировок всех дебютов будет обнулена.',
+    'reset.ok': 'Сбросить', 'reset.done': 'Прогресс сброшен',
+    'theme.wood': 'Дерево', 'theme.green': 'Турнирная', 'theme.blue': 'Лёд', 'theme.stone': 'Камень', 'theme.night': 'Ночь'
+  });
+
+  /* =============================== English =============================== */
+  LC.I18N.add('en', {
+    'app.title': 'Living Chess', 'q': '“{x}”',
+    'top.sound': 'Sound on/off', 'top.flip': 'Flip the board (F)', 'top.lang': 'Language',
+    'nav.start': 'To the start (Home)', 'nav.prev': 'Back (←)', 'nav.play': 'Autoplay with animations',
+    'nav.next': 'Forward (→)', 'nav.end': 'To the end (End)', 'nav.auto': '▶ Auto', 'nav.pause': '⏸ Pause',
+    'tab.game': 'Game', 'tab.db': 'Database', 'tab.openings': 'Openings', 'tab.sets': 'Pieces', 'tab.settings': 'Settings',
+    'ng.mode': 'Mode', 'mode.ai': 'Against the computer', 'mode.human': 'Two players',
+    'ng.color': 'Color', 'color.w': 'White', 'color.b': 'Black', 'color.r': 'Random',
+    'ng.level': 'Level', 'ng.new': 'New game',
+    'level.0': 'Beginner', 'level.1': 'Amateur', 'level.2': 'Club player', 'level.3': 'Strong', 'level.4': 'Master',
+    'btn.undo': '↶ Take back', 'btn.hint': '💡 Hint', 'btn.draw': '½ Draw', 'btn.resign': '⚑ Resign',
+    'btn.save': '💾 Save', 'btn.addLine': '＋ To repertoire', 'btn.playFrom': '▶ Play from here',
+    'ui.cancel': 'Cancel', 'ui.yes': 'Yes', 'ui.close': 'Close', 'ui.delete': 'Delete', 'ui.all': 'All', 'ui.error': 'Error: {msg}',
+    'piece.p': 'Pawn', 'piece.n': 'Knight', 'piece.b': 'Bishop', 'piece.r': 'Rook', 'piece.q': 'Queen', 'piece.k': 'King',
+
+    'result.1-0': 'White wins', 'result.0-1': 'Black wins', 'result.1/2-1/2': 'Draw', 'result.*': 'Game not finished',
+    'reason.checkmate': 'checkmate', 'reason.stalemate': 'stalemate', 'reason.material': 'insufficient material',
+    'reason.fifty': '50-move rule', 'reason.repetition': 'threefold repetition', 'reason.resign': 'resignation',
+    'reason.agreement': 'draw by agreement', 'reason.timeout': 'time',
+    'player': 'Player', 'computer': 'Computer ({level})',
+    'hdr.vsAi': 'Game against the computer', 'hdr.twoPlayers': 'Two-player game', 'hdr.game': 'Game', 'hdr.continued': '{event} (continued)',
+    'toast.drawDeclined': 'The computer declined the draw', 'toast.searching': 'Looking for a good move…',
+    'banner.mate': 'Checkmate! {result}', 'banner.kingDown': 'The king has fallen',
+    'toast.savedAuto': 'Game saved to the database', 'toast.saved': 'Saved to the database', 'toast.saveFail': 'Could not save: {msg}',
+    'status.thinking': 'The computer is thinking…', 'status.white': 'White to move', 'status.black': 'Black to move', 'status.check': ' — check!',
+    'status.view': 'Viewing: half-move {ply} of {total}. ',
+    'mode.view': 'Game review', 'mode.study': 'Opening study', 'mode.train': 'Opening training',
+    'start.pos': 'Starting position', 'moves.none': 'No moves yet', 'fx.croak': 'Ribbit!', 'bar.thinking': 'thinking…',
+    'resign.title': 'Resign?', 'resign.text': 'The game will be recorded as a loss.', 'resign.ok': 'Resign',
+    'pgn.title': 'Game record', 'pgn.game': 'Game PGN', 'pgn.fen': 'FEN of the current position',
+    'pgn.copy': 'Copy PGN', 'pgn.download': 'Download .pgn', 'pgn.copied': 'PGN copied', 'pgn.copyFail': 'Could not copy',
+    'pgn.badFen': 'Invalid FEN in the header', 'pgn.badMove': 'Illegal move “{san}” (half-move {n})',
+    'file.game': 'game.pgn', 'file.db': 'games.pgn', 'file.backup': 'living-chess-backup.json',
+    'playFrom.title': 'Play from this position',
+    'playFrom.text': 'The game continues from the current move. Later moves are discarded (the game in the database does not change).',
+
+    'train.event': 'Training: {name}', 'train.you': 'You', 'train.theory': 'Theory',
+    'train.noLines': 'This opening has no lines to train.',
+    'train.yourMove': 'Your move.', 'train.oppStarts': 'The opponent starts…', 'train.oppMove': "Opponent's move…",
+    'train.yourMoveN': 'Your move. Theory knows {n} continuations here, any of them will do.',
+    'train.wrong': '{san} is not in the book. Mistakes: {n}.', 'train.seeArrow': ' See the hint on the board.',
+    'train.hint': 'Hint: {san}',
+    'train.clean': 'Line {name} completed without mistakes!', 'train.done': 'Line {name} completed. Mistakes: {m}, hints: {h}.',
+    'study.position': 'Position of the line {name}.',
+    'train.youW': 'you play White', 'train.youB': 'you play Black',
+    'train.stats': 'Lines in training: {n}. Mistakes: {m}, hints: {h}.',
+    'train.next': '▶ Next line', 'train.again': '↻ Restart', 'train.finish': 'Finish',
+
+    'db.search': 'Search: player, event, opening, year…', 'db.result': 'Result',
+    'db.import': '📂 Import PGN', 'db.paste': 'Paste PGN', 'db.export': '⬇ Export', 'db.clear': 'Clear',
+    'db.count': 'Games in the database: {n}', 'db.found': ', found: {n}', 'db.none': 'Nothing found',
+    'db.empty': 'The database is empty. Play a game or import PGN.', 'db.moves': v => v.n === 1 ? '1 move' : v.n + ' moves',
+    'db.more': 'Show more ({n})', 'db.readFail': 'Could not read the game', 'db.delTitle': 'Delete this game?',
+    'db.noGames': 'No games in the file', 'db.progress': 'Import: {i} / {n}', 'db.writeErr': 'Write error: {msg}',
+    'db.imported': 'Games imported: {n}', 'db.skipped': ', skipped with errors: {n}',
+    'db.addToDb': 'Add to database', 'db.openNoSave': 'Open without saving', 'db.notRecognized': 'Game not recognized',
+    'db.nothingExport': 'Nothing to export', 'db.clearTitle': 'Clear the database?',
+    'db.clearText': 'All games ({n}) will be deleted. You can export them first.', 'db.clearOk': 'Delete all',
+    'db.unavailable': 'Database unavailable: {msg}', 'db.samples': 'classics',
+
+    'op.search': 'Search for an opening or variation…', 'op.forW': 'For White', 'op.forB': 'For Black', 'op.mine': 'My repertoire',
+    'op.help': '“Study” shows a line with explanations. “Train” lets you play your side while the program answers by the book. Lines you complete without mistakes come up less often.',
+    'op.importRep': 'Import PGN into repertoire',
+    'op.emptyMine': 'Your repertoire is empty so far. Play moves on the board and press “To repertoire” on the “Game” tab.',
+    'side.w': 'as White', 'side.b': 'as Black', 'side.forW': 'for White', 'side.forB': 'for Black',
+    'op.sub': '{eco} · lines: {n} · mastered: {m}', 'op.level': 'Mastery: {n} of 5', 'op.lineErr': 'Error in the line: {err}',
+    'op.study': '📖 Study', 'op.train': '🎯 Train', 'op.allLines': '🎯 All lines ({side})',
+    'rep.needMoves': 'Make some moves on the board first', 'rep.needStart': 'The line must start from the initial position',
+    'rep.newSection': '— new section —', 'rep.examplePh': 'For example: My openings as White', 'rep.lineName': 'Line name',
+    'rep.myLine': 'My line', 'rep.iPlayW': 'I play White', 'rep.iPlayB': 'I play Black',
+    'rep.newName': 'Name of the new section', 'rep.section': 'Repertoire section', 'rep.side': 'Side',
+    'rep.addTitle': 'Add to my repertoire', 'rep.add': 'Add', 'rep.own': 'own', 'rep.ownIdea': 'Your own lines.',
+    'rep.lineN': 'Line {n}', 'rep.added': 'Line added to the repertoire',
+    'rep.importPh': 'Paste PGN: each game becomes a line (the first 30 half-moves are used)',
+    'rep.imported': 'Imported repertoire', 'rep.file': 'PGN file', 'rep.sectionName': 'Section name',
+    'rep.importOk': 'Import', 'rep.repertoire': 'Repertoire', 'rep.importedIdea': 'Imported lines.',
+    'rep.noLines': 'No lines found', 'rep.addedN': 'Lines added: {n}',
+
+    'sets.demoTitle': 'Capture animations', 'sets.victim': 'Victim', 'sets.attacker': 'Attacking',
+    'sets.white': 'White', 'sets.black': 'Black', 'sets.demoAll': '▶ Play all animations in a row',
+    'sets.ownTitle': 'Your own piece set',
+    'sets.ownHelp': 'A set is a JS file that calls <code>LC.Sets.register({...})</code>: it draws the pieces (or loads pictures) and defines a capture animation for each piece. The template is <code>js/sets/_template.js</code>, details are in README.md.',
+    'sets.load': '📂 Load a set (.js)',
+    'sets.own': 'Own animation', 'sets.inherited': 'Inherited', 'sets.remove': 'Delete set', 'sets.captures': '{piece} captures',
+    'sets.notSaved': 'The set is loaded but not saved (not enough space)', 'sets.loaded': 'Set loaded: {names}',
+    'sets.noneRegistered': 'The file ran, but no new sets were registered', 'sets.error': 'Error in the set “{name}”: {msg}',
+    'fantasy.desc': 'White: {w} ({wu}). Black: {b} ({bu}). Every unit has its own capture.',
+
+    'st.board': 'Board', 'st.theme': 'Board theme', 'st.board3d': '2.5D board: perspective, pieces stand on the board',
+    'st.useSetTheme': "Use the piece set's board theme (if any)", 'st.coords': 'Show coordinates',
+    'st.targets': 'Show possible moves', 'st.autoQueen': 'Always promote a pawn to a queen',
+    'st.anims': 'Animations', 'st.animCaptures': 'Capture animations', 'st.animCinema': 'Battle direction: camera, dimming, freeze frame on impact',
+    'st.animMoves': 'Animate ordinary moves', 'st.animReplay': 'Animations when replaying games', 'st.speed': 'Animation speed ',
+    'st.speedHelp': 'Click the board or press Space during an animation to speed it up.',
+    'st.sound': 'Sound', 'st.sfx': 'Sound effects', 'st.volume': 'Volume',
+    'st.player': 'Player', 'st.name': 'Your name (for the game database)', 'st.data': 'Data', 'st.lang': 'Language',
+    'st.backup': 'Backup', 'st.restore': 'Restore', 'st.resetTraining': 'Reset opening progress',
+    'st.dataHelp': 'Data is stored in this browser. A backup includes the game database, repertoire, progress and your own sets.',
+    'restore.title': 'Restore from backup?', 'restore.text': 'The current game database and settings will be replaced.',
+    'restore.done': 'Data restored, reloading…',
+    'reset.title': 'Reset progress?', 'reset.text': 'Training statistics for all openings will be cleared.',
+    'reset.ok': 'Reset', 'reset.done': 'Progress reset',
+    'theme.wood': 'Wood', 'theme.green': 'Tournament', 'theme.blue': 'Ice', 'theme.stone': 'Stone', 'theme.night': 'Night',
+
+    // наборы фигур, фракции и юниты
+    'set.classic.name': 'Classic',
+    'set.classic.desc': 'Pawn: spear, knight: leap, bishop: ray of light, rook: cannon, queen: whirlwind, king: sword.',
+    'set.neon.name': 'Neon',
+    'set.neon.desc': 'Glowing pieces. Pawn: laser, bishop: lightning, rook: rocket; the other animations come from “Classic”.',
+    'set.humans-orcs.name': 'Humans vs. Orcs', 'set.elves-undead.name': 'Elves vs. Undead',
+    'faction.humans': 'Humans', 'faction.orcs': 'Orcs', 'faction.elves': 'Elves', 'faction.undead': 'Undead',
+    'unit.humans.p': 'Footman', 'unit.humans.n': 'Knight', 'unit.humans.b': 'Priest', 'unit.humans.r': 'Tower', 'unit.humans.q': 'Sorceress', 'unit.humans.k': 'King',
+    'unit.orcs.p': 'Grunt', 'unit.orcs.n': 'Wolf rider', 'unit.orcs.b': 'Shaman', 'unit.orcs.r': 'War tower', 'unit.orcs.q': 'Warlock', 'unit.orcs.k': 'Chieftain',
+    'unit.elves.p': 'Archer', 'unit.elves.n': 'Stag rider', 'unit.elves.b': 'Druid', 'unit.elves.r': 'Treant', 'unit.elves.q': 'Moon priestess', 'unit.elves.k': 'Forest king',
+    'unit.undead.p': 'Skeleton', 'unit.undead.n': 'Death knight', 'unit.undead.b': 'Necromancer', 'unit.undead.r': 'Crypt', 'unit.undead.q': 'Banshee', 'unit.undead.k': 'Lich king'
+  });
+
+  /* =============================== Deutsch =============================== */
+  LC.I18N.add('de', {
+    'app.title': 'Lebendiges Schach', 'q': '„{x}“',
+    'top.sound': 'Ton an/aus', 'top.flip': 'Brett drehen (F)', 'top.lang': 'Sprache',
+    'nav.start': 'Zum Anfang (Pos1)', 'nav.prev': 'Zurück (←)', 'nav.play': 'Automatisch abspielen mit Animationen',
+    'nav.next': 'Vor (→)', 'nav.end': 'Zum Ende (Ende)', 'nav.auto': '▶ Auto', 'nav.pause': '⏸ Pause',
+    'tab.game': 'Partie', 'tab.db': 'Datenbank', 'tab.openings': 'Eröffnungen', 'tab.sets': 'Figuren', 'tab.settings': 'Einstellungen',
+    'ng.mode': 'Modus', 'mode.ai': 'Gegen den Computer', 'mode.human': 'Zwei Spieler',
+    'ng.color': 'Farbe', 'color.w': 'Weiß', 'color.b': 'Schwarz', 'color.r': 'Zufällig',
+    'ng.level': 'Stufe', 'ng.new': 'Neue Partie',
+    'level.0': 'Anfänger', 'level.1': 'Hobbyspieler', 'level.2': 'Vereinsspieler', 'level.3': 'Stark', 'level.4': 'Meister',
+    'btn.undo': '↶ Zug zurück', 'btn.hint': '💡 Tipp', 'btn.draw': '½ Remis', 'btn.resign': '⚑ Aufgeben',
+    'btn.save': '💾 Speichern', 'btn.addLine': '＋ Ins Repertoire', 'btn.playFrom': '▶ Von hier spielen',
+    'ui.cancel': 'Abbrechen', 'ui.yes': 'Ja', 'ui.close': 'Schließen', 'ui.delete': 'Löschen', 'ui.all': 'Alle', 'ui.error': 'Fehler: {msg}',
+    'piece.p': 'Bauer', 'piece.n': 'Springer', 'piece.b': 'Läufer', 'piece.r': 'Turm', 'piece.q': 'Dame', 'piece.k': 'König',
+
+    'result.1-0': 'Weiß gewinnt', 'result.0-1': 'Schwarz gewinnt', 'result.1/2-1/2': 'Remis', 'result.*': 'Partie nicht beendet',
+    'reason.checkmate': 'Schachmatt', 'reason.stalemate': 'Patt', 'reason.material': 'ungenügendes Material',
+    'reason.fifty': '50-Züge-Regel', 'reason.repetition': 'dreifache Stellungswiederholung', 'reason.resign': 'Aufgabe',
+    'reason.agreement': 'Remis durch Einigung', 'reason.timeout': 'Zeit',
+    'player': 'Spieler', 'computer': 'Computer ({level})',
+    'hdr.vsAi': 'Partie gegen den Computer', 'hdr.twoPlayers': 'Partie zu zweit', 'hdr.game': 'Partie', 'hdr.continued': '{event} (Fortsetzung)',
+    'toast.drawDeclined': 'Der Computer lehnt das Remis ab', 'toast.searching': 'Suche einen guten Zug…',
+    'banner.mate': 'Schachmatt! {result}', 'banner.kingDown': 'Der König ist gefallen',
+    'toast.savedAuto': 'Partie in der Datenbank gespeichert', 'toast.saved': 'In der Datenbank gespeichert', 'toast.saveFail': 'Speichern fehlgeschlagen: {msg}',
+    'status.thinking': 'Der Computer denkt nach…', 'status.white': 'Weiß am Zug', 'status.black': 'Schwarz am Zug', 'status.check': ' — Schach!',
+    'status.view': 'Ansicht: Halbzug {ply} von {total}. ',
+    'mode.view': 'Partie ansehen', 'mode.study': 'Eröffnung studieren', 'mode.train': 'Eröffnungstraining',
+    'start.pos': 'Ausgangsstellung', 'moves.none': 'Noch keine Züge', 'fx.croak': 'Quak!', 'bar.thinking': 'denkt…',
+    'resign.title': 'Aufgeben?', 'resign.text': 'Die Partie wird als Niederlage gewertet.', 'resign.ok': 'Aufgeben',
+    'pgn.title': 'Partienotation', 'pgn.game': 'PGN der Partie', 'pgn.fen': 'FEN der aktuellen Stellung',
+    'pgn.copy': 'PGN kopieren', 'pgn.download': '.pgn herunterladen', 'pgn.copied': 'PGN kopiert', 'pgn.copyFail': 'Kopieren fehlgeschlagen',
+    'pgn.badFen': 'Ungültiger FEN im Kopf der Partie', 'pgn.badMove': 'Unzulässiger Zug „{san}“ (Halbzug {n})',
+    'file.game': 'partie.pgn', 'file.db': 'partien.pgn', 'file.backup': 'lebendiges-schach-sicherung.json',
+    'playFrom.title': 'Von dieser Stellung spielen',
+    'playFrom.text': 'Die Partie geht ab dem aktuellen Zug weiter. Spätere Züge werden verworfen (die Partie in der Datenbank bleibt unverändert).',
+
+    'train.event': 'Training: {name}', 'train.you': 'Du', 'train.theory': 'Theorie',
+    'train.noLines': 'Diese Eröffnung hat keine Linien zum Trainieren.',
+    'train.yourMove': 'Du bist am Zug.', 'train.oppStarts': 'Der Gegner beginnt…', 'train.oppMove': 'Zug des Gegners…',
+    'train.yourMoveN': 'Du bist am Zug. Die Theorie kennt hier {n} Fortsetzungen, jede davon zählt.',
+    'train.wrong': '{san} entspricht nicht der Theorie. Fehler: {n}.', 'train.seeArrow': ' Sieh dir den Tipp auf dem Brett an.',
+    'train.hint': 'Tipp: {san}',
+    'train.clean': 'Linie {name} fehlerfrei geschafft!', 'train.done': 'Linie {name} geschafft. Fehler: {m}, Tipps: {h}.',
+    'study.position': 'Stellung der Variante {name}.',
+    'train.youW': 'du spielst Weiß', 'train.youB': 'du spielst Schwarz',
+    'train.stats': 'Linien im Training: {n}. Fehler: {m}, Tipps: {h}.',
+    'train.next': '▶ Nächste Linie', 'train.again': '↻ Neu starten', 'train.finish': 'Beenden',
+
+    'db.search': 'Suche: Spieler, Turnier, Eröffnung, Jahr…', 'db.result': 'Ergebnis',
+    'db.import': '📂 PGN importieren', 'db.paste': 'PGN einfügen', 'db.export': '⬇ Exportieren', 'db.clear': 'Leeren',
+    'db.count': 'Partien in der Datenbank: {n}', 'db.found': ', gefunden: {n}', 'db.none': 'Nichts gefunden',
+    'db.empty': 'Die Datenbank ist leer. Spiele eine Partie oder importiere PGN.', 'db.moves': v => v.n === 1 ? '1 Zug' : v.n + ' Züge',
+    'db.more': 'Mehr anzeigen ({n})', 'db.readFail': 'Partie konnte nicht gelesen werden', 'db.delTitle': 'Partie löschen?',
+    'db.noGames': 'Keine Partien in der Datei', 'db.progress': 'Import: {i} / {n}', 'db.writeErr': 'Schreibfehler: {msg}',
+    'db.imported': 'Importierte Partien: {n}', 'db.skipped': ', mit Fehlern übersprungen: {n}',
+    'db.addToDb': 'Zur Datenbank hinzufügen', 'db.openNoSave': 'Ohne Speichern öffnen', 'db.notRecognized': 'Partie nicht erkannt',
+    'db.nothingExport': 'Nichts zu exportieren', 'db.clearTitle': 'Datenbank leeren?',
+    'db.clearText': 'Alle Partien ({n}) werden gelöscht. Du kannst sie vorher exportieren.', 'db.clearOk': 'Alle löschen',
+    'db.unavailable': 'Datenbank nicht verfügbar: {msg}', 'db.samples': 'Klassiker',
+
+    'op.search': 'Eröffnung oder Variante suchen…', 'op.forW': 'Für Weiß', 'op.forB': 'Für Schwarz', 'op.mine': 'Mein Repertoire',
+    'op.help': '„Studieren“ zeigt eine Linie mit Erklärungen. „Trainieren“: Du spielst deine Seite, das Programm antwortet nach der Theorie. Fehlerfrei gespielte Linien kommen seltener dran.',
+    'op.importRep': 'PGN ins Repertoire importieren',
+    'op.emptyMine': 'Dein Repertoire ist noch leer. Spiele Züge auf dem Brett und drücke „Ins Repertoire“ im Tab „Partie“.',
+    'side.w': 'mit Weiß', 'side.b': 'mit Schwarz', 'side.forW': 'für Weiß', 'side.forB': 'für Schwarz',
+    'op.sub': '{eco} · Linien: {n} · gelernt: {m}', 'op.level': 'Beherrschung: {n} von 5', 'op.lineErr': 'Fehler in der Linie: {err}',
+    'op.study': '📖 Studieren', 'op.train': '🎯 Trainieren', 'op.allLines': '🎯 Alle Linien ({side})',
+    'rep.needMoves': 'Mach zuerst Züge auf dem Brett', 'rep.needStart': 'Die Linie muss in der Ausgangsstellung beginnen',
+    'rep.newSection': '— neuer Abschnitt —', 'rep.examplePh': 'Zum Beispiel: Meine Eröffnungen mit Weiß', 'rep.lineName': 'Name der Linie',
+    'rep.myLine': 'Meine Linie', 'rep.iPlayW': 'Ich spiele Weiß', 'rep.iPlayB': 'Ich spiele Schwarz',
+    'rep.newName': 'Name des neuen Abschnitts', 'rep.section': 'Abschnitt im Repertoire', 'rep.side': 'Seite',
+    'rep.addTitle': 'Zu meinem Repertoire hinzufügen', 'rep.add': 'Hinzufügen', 'rep.own': 'eigen', 'rep.ownIdea': 'Deine eigenen Linien.',
+    'rep.lineN': 'Linie {n}', 'rep.added': 'Linie zum Repertoire hinzugefügt',
+    'rep.importPh': 'PGN einfügen: Jede Partie wird zu einer Linie (die ersten 30 Halbzüge)',
+    'rep.imported': 'Importiertes Repertoire', 'rep.file': 'PGN-Datei', 'rep.sectionName': 'Name des Abschnitts',
+    'rep.importOk': 'Importieren', 'rep.repertoire': 'Repertoire', 'rep.importedIdea': 'Importierte Linien.',
+    'rep.noLines': 'Keine Linien gefunden', 'rep.addedN': 'Hinzugefügte Linien: {n}',
+
+    'sets.demoTitle': 'Schlaganimationen', 'sets.victim': 'Opfer', 'sets.attacker': 'Angreifer',
+    'sets.white': 'Weiß', 'sets.black': 'Schwarz', 'sets.demoAll': '▶ Alle Animationen nacheinander',
+    'sets.ownTitle': 'Eigenes Figurenset',
+    'sets.ownHelp': 'Ein Set ist eine JS-Datei, die <code>LC.Sets.register({...})</code> aufruft: Sie zeichnet die Figuren (oder lädt Bilder) und legt für jede Figur eine Schlaganimation fest. Die Vorlage ist <code>js/sets/_template.js</code>, Details stehen in README.md.',
+    'sets.load': '📂 Set laden (.js)',
+    'sets.own': 'Eigene Animation', 'sets.inherited': 'Geerbt', 'sets.remove': 'Set löschen', 'sets.captures': '{piece} schlägt',
+    'sets.notSaved': 'Set geladen, aber nicht gespeichert (zu wenig Speicher)', 'sets.loaded': 'Set geladen: {names}',
+    'sets.noneRegistered': 'Die Datei wurde ausgeführt, aber kein neues Set registriert', 'sets.error': 'Fehler im Set „{name}“: {msg}',
+    'fantasy.desc': 'Weiß: {w} ({wu}). Schwarz: {b} ({bu}). Jede Einheit hat ihren eigenen Schlag.',
+
+    'st.board': 'Brett', 'st.theme': 'Brettdesign', 'st.board3d': '2,5D-Brett: Perspektive, Figuren stehen auf dem Brett',
+    'st.useSetTheme': 'Brettdesign des Figurensets verwenden (falls vorhanden)', 'st.coords': 'Koordinaten anzeigen',
+    'st.targets': 'Mögliche Züge anzeigen', 'st.autoQueen': 'Bauern automatisch in eine Dame umwandeln',
+    'st.anims': 'Animationen', 'st.animCaptures': 'Schlaganimationen', 'st.animCinema': 'Kampfregie: Kamera, Abdunkeln, Standbild beim Treffer',
+    'st.animMoves': 'Normale Züge animieren', 'st.animReplay': 'Animationen beim Nachspielen von Partien', 'st.speed': 'Animationstempo ',
+    'st.speedHelp': 'Klick aufs Brett oder die Leertaste während einer Animation beschleunigt sie.',
+    'st.sound': 'Ton', 'st.sfx': 'Soundeffekte', 'st.volume': 'Lautstärke',
+    'st.player': 'Spieler', 'st.name': 'Dein Name (für die Partiendatenbank)', 'st.data': 'Daten', 'st.lang': 'Sprache',
+    'st.backup': 'Sicherung', 'st.restore': 'Wiederherstellen', 'st.resetTraining': 'Eröffnungsfortschritt zurücksetzen',
+    'st.dataHelp': 'Die Daten werden in diesem Browser gespeichert. Eine Sicherung enthält Partiendatenbank, Repertoire, Fortschritt und eigene Sets.',
+    'restore.title': 'Aus der Sicherung wiederherstellen?', 'restore.text': 'Die aktuelle Partiendatenbank und die Einstellungen werden ersetzt.',
+    'restore.done': 'Daten wiederhergestellt, Seite wird neu geladen…',
+    'reset.title': 'Fortschritt zurücksetzen?', 'reset.text': 'Die Trainingsstatistik aller Eröffnungen wird gelöscht.',
+    'reset.ok': 'Zurücksetzen', 'reset.done': 'Fortschritt zurückgesetzt',
+    'theme.wood': 'Holz', 'theme.green': 'Turnier', 'theme.blue': 'Eis', 'theme.stone': 'Stein', 'theme.night': 'Nacht',
+
+    'set.classic.name': 'Klassisch',
+    'set.classic.desc': 'Bauer: Speer, Springer: Sprung, Läufer: Lichtstrahl, Turm: Kanone, Dame: Wirbelwind, König: Schwert.',
+    'set.neon.name': 'Neon',
+    'set.neon.desc': 'Leuchtende Figuren. Bauer: Laser, Läufer: Blitz, Turm: Rakete; die übrigen Animationen stammen aus „Klassisch“.',
+    'set.humans-orcs.name': 'Menschen gegen Orks', 'set.elves-undead.name': 'Elfen gegen Untote',
+    'faction.humans': 'Menschen', 'faction.orcs': 'Orks', 'faction.elves': 'Elfen', 'faction.undead': 'Untote',
+    'unit.humans.p': 'Fußsoldat', 'unit.humans.n': 'Ritter', 'unit.humans.b': 'Priester', 'unit.humans.r': 'Turm', 'unit.humans.q': 'Zauberin', 'unit.humans.k': 'König',
+    'unit.orcs.p': 'Haudrauf', 'unit.orcs.n': 'Wolfsreiter', 'unit.orcs.b': 'Schamane', 'unit.orcs.r': 'Kriegsturm', 'unit.orcs.q': 'Hexenmeisterin', 'unit.orcs.k': 'Häuptling',
+    'unit.elves.p': 'Bogenschützin', 'unit.elves.n': 'Hirschreiter', 'unit.elves.b': 'Druide', 'unit.elves.r': 'Baumwächter', 'unit.elves.q': 'Mondpriesterin', 'unit.elves.k': 'Waldkönig',
+    'unit.undead.p': 'Skelett', 'unit.undead.n': 'Todesritter', 'unit.undead.b': 'Nekromant', 'unit.undead.r': 'Gruft', 'unit.undead.q': 'Banshee', 'unit.undead.k': 'Lichkönig'
+  });
+})(typeof window !== 'undefined' ? window : globalThis);

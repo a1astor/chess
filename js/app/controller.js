@@ -6,7 +6,11 @@
   const LC = root.LC;
   const { $, $$, el, toast, modal, pieceIcon, sleep, today, recordFromGame } = LC.UI;
 
-  const RESULT_TEXT = { '1-0': 'Победа белых', '0-1': 'Победа чёрных', '1/2-1/2': 'Ничья', '*': 'Партия не окончена' };
+  const t = LC.t;
+  const resultText = r => t('result.' + r);
+  const reasonText = r => (r ? t('reason.' + r) : '');
+  /** Имя игрока из настроек; старое значение по умолчанию («Игрок») — на языке интерфейса. */
+  const playerName = S => { const n = S.get('playerName'); return !n || n === 'Игрок' ? t('player') : n; };
   const START_COUNT = { p: 8, n: 2, b: 2, r: 2, q: 1 };
   const VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
 
@@ -25,6 +29,7 @@
       this.autoplayOn = false;
       this.trainer = null;
       this.trainMsg = '';
+      this.relabelFn = null;        // заголовки, которые пишет сама программа (переводятся при смене языка)
       this.trainResult = null;
       this.study = null;
       this.dbId = null;
@@ -82,15 +87,16 @@
       this.trainer = null; this.study = null; this.trainResult = null;
       this.dbId = null; this.saved = false; this.ended = false;
       this.game.reset(opts.fen);
-      const name = this.S.get('playerName') || 'Игрок';
-      const aiName = 'Компьютер (' + LC.AI.LEVELS[this.level].name + ')';
-      if (vs === 'ai') {
-        this.players = color === 'w' ? { w: 'human', b: 'ai' } : { w: 'ai', b: 'human' };
-        this.game.headers = { Event: 'Партия с компьютером', Site: 'Живые шахматы', Date: today(), White: color === 'w' ? name : aiName, Black: color === 'b' ? name : aiName };
-      } else {
-        this.players = { w: 'human', b: 'human' };
-        this.game.headers = { Event: 'Партия двух игроков', Site: 'Живые шахматы', Date: today(), White: 'Белые', Black: 'Чёрные' };
-      }
+      const level = this.level;
+      const labels = () => {
+        const name = playerName(this.S), aiName = t('computer', { level: t('level.' + level) });
+        return vs === 'ai'
+          ? { Event: t('hdr.vsAi'), Site: t('app.title'), White: color === 'w' ? name : aiName, Black: color === 'b' ? name : aiName }
+          : { Event: t('hdr.twoPlayers'), Site: t('app.title'), White: t('color.w'), Black: t('color.b') };
+      };
+      this.players = vs !== 'ai' ? { w: 'human', b: 'human' } : color === 'w' ? { w: 'human', b: 'ai' } : { w: 'ai', b: 'human' };
+      this.game.headers = Object.assign({ Date: today() }, labels());
+      this.relabelFn = labels;
       this.view.flipped = vs === 'ai' && color === 'b';
       this.ply = 0;
       this.showPly();
@@ -104,6 +110,7 @@
       this.mode = 'view';
       this.trainer = null; this.trainResult = null;
       this.study = meta.study || null;
+      this.relabelFn = null;
       this.game = game;
       this.dbId = meta.id || null;
       this.saved = !!meta.id;
@@ -130,7 +137,8 @@
         this.players = human === 'w' ? { w: 'human', b: 'ai' } : { w: 'ai', b: 'human' };
         this.view.flipped = human === 'b';
       } else this.players = { w: 'human', b: 'human' };
-      g.headers = Object.assign({}, g.headers, { Event: (g.headers.Event || 'Партия') + ' (продолжение)', Date: today(), Result: '*' });
+      this.relabelFn = null;
+      g.headers = Object.assign({}, g.headers, { Event: t('hdr.continued', { event: g.headers.Event || t('hdr.game') }), Date: today(), Result: '*' });
       this.refresh();
       this.maybeAI();
     }
@@ -179,9 +187,9 @@
         const done = t => { box.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(t); };
         const onKey = e => { if (e.key === 'Escape') done(null); };
         [['q', LC.QUEEN], ['r', LC.ROOK], ['b', LC.BISHOP], ['n', LC.KNIGHT]].forEach(([t, code]) => {
-          box.appendChild(el('button', { class: 'promo-btn', title: { q: 'Ферзь', r: 'Ладья', b: 'Слон', n: 'Конь' }[t], onclick: () => done(code) }, pieceIcon(t, color, Math.round(S * 0.8))));
+          box.appendChild(el('button', { class: 'promo-btn', title: LC.t('piece.' + t), onclick: () => done(code) }, pieceIcon(t, color, Math.round(S * 0.8))));
         });
-        box.appendChild(el('button', { class: 'promo-x', title: 'Отмена', onclick: () => done(null) }, '×'));
+        box.appendChild(el('button', { class: 'promo-x', title: LC.t('ui.cancel'), onclick: () => done(null) }, '×'));
         box.classList.remove('hidden');
         document.addEventListener('keydown', onKey);
       });
@@ -314,7 +322,7 @@
         this.refresh();
       })();
     }
-    stopAutoplay() { this.autoplayOn = false; this.refresh && $('#btnAutoplay') && ($('#btnAutoplay').textContent = '▶ Авто'); }
+    stopAutoplay() { this.autoplayOn = false; this.refresh && $('#btnAutoplay') && ($('#btnAutoplay').textContent = t('nav.auto')); }
 
     undo() {
       if (this.mode !== 'play' || !this.game.ply) return;
@@ -354,7 +362,7 @@
         const pos = this.game.pos;
         let ev = LC.AI.evaluate(pos);
         if (pos.turnColor() !== ai) ev = -ev;
-        if (ev > 30) { toast('Компьютер отклонил ничью', 'warn'); return; }
+        if (ev > 30) { toast(t('toast.drawDeclined'), 'warn'); return; }
       }
       this.stopAll();
       this.game.setResult('1/2-1/2', 'agreement');
@@ -367,7 +375,7 @@
       const turn = this.game.pos.turnColor();
       if (this.players[turn] !== 'human') return;
       const tok = this.token;
-      toast('Ищу хороший ход…');
+      toast(t('toast.searching'));
       const m = await LC.AI.think(this.game.pos, { depth: 4, timeMs: 1500, book: pos => LC.Book.randomMove(pos) });
       if (tok !== this.token || !m || this.game.pos.turnColor() !== turn) return;
       this.view.arrows = [{ from: m.from, to: m.to }];
@@ -406,14 +414,14 @@
     }
 
     showBanner(st) {
-      const b = $('#banner');
+      const b = $('#banner'), cap = x => x.charAt(0).toUpperCase() + x.slice(1);
       b.innerHTML = '';
-      const title = st.reason === 'checkmate' ? 'Мат! ' + RESULT_TEXT[st.result] : RESULT_TEXT[st.result];
+      const title = st.reason === 'checkmate' ? t('banner.mate', { result: resultText(st.result) }) : resultText(st.result);
       b.appendChild(el('div', { class: 'banner-title' }, title));
-      b.appendChild(el('div', { class: 'banner-sub' }, st.reason === 'checkmate' ? 'Король повержен' : (LC.REASONS[st.reason] || '')));
+      b.appendChild(el('div', { class: 'banner-sub' }, st.reason === 'checkmate' ? t('banner.kingDown') : cap(reasonText(st.reason))));
       b.appendChild(el('div', { class: 'btn-row center' },
-        el('button', { class: 'btn primary', onclick: () => { this.hideBanner(); $('#btnNewGame').click(); } }, 'Новая партия'),
-        el('button', { class: 'btn', onclick: () => this.hideBanner() }, 'Закрыть')));
+        el('button', { class: 'btn primary', onclick: () => { this.hideBanner(); $('#btnNewGame').click(); } }, t('ng.new')),
+        el('button', { class: 'btn', onclick: () => this.hideBanner() }, t('ui.close'))));
       setTimeout(() => b.classList.remove('hidden'), st.reason === 'checkmate' ? 1100 : 200);
     }
     hideBanner() { $('#banner').classList.add('hidden'); }
@@ -424,10 +432,10 @@
         if (this.dbId) { rec.id = this.dbId; await LC.GameStore.put(rec); }
         else this.dbId = await LC.GameStore.add(rec);
         this.saved = true;
-        toast(auto ? 'Партия сохранена в базу' : 'Сохранено в базу', 'ok');
+        toast(t(auto ? 'toast.savedAuto' : 'toast.saved'), 'ok');
         if (LC.Panels && LC.Panels.db) LC.Panels.db.load();
       } catch (e) {
-        toast('Не удалось сохранить: ' + e.message, 'err');
+        toast(t('toast.saveFail', { msg: e.message }), 'err');
       }
       this.refresh();
     }
@@ -444,13 +452,18 @@
       this.trainResult = null;
       this.dbId = null; this.saved = true; this.ended = false;
       this.game.reset();
-      this.game.headers = { Event: 'Тренировка: ' + fam.name, White: color === 'w' ? 'Вы' : 'Теория', Black: color === 'b' ? 'Вы' : 'Теория' };
+      const labels = () => ({
+        Event: t('train.event', { name: (LC.Book.family(familyId) || fam).name }),
+        White: t(color === 'w' ? 'train.you' : 'train.theory'), Black: t(color === 'b' ? 'train.you' : 'train.theory')
+      });
+      this.game.headers = labels();
+      this.relabelFn = labels;
       this.players = { w: color === 'w' ? 'human' : 'book', b: color === 'b' ? 'human' : 'book' };
       this.view.flipped = color === 'b';
       this.ply = 0;
       this.showPly();
-      if (!this.trainer.lines.length) { this.trainMsg = 'В этом дебюте нет линий для тренировки.'; this.refresh(); return; }
-      this.trainMsg = color === 'w' ? 'Ваш ход.' : 'Соперник начинает…';
+      if (!this.trainer.lines.length) { this.trainMsg = () => t('train.noLines'); this.refresh(); return; }
+      this.trainMsg = () => t(color === 'w' ? 'train.yourMove' : 'train.oppStarts');
       this.refresh();
       this.trainStep();
     }
@@ -465,7 +478,7 @@
       if (!tr.userTurn(path)) {
         const san = tr.opponentMove(path);
         if (!san) return this.trainComplete();
-        this.trainMsg = 'Ход соперника…';
+        this.trainMsg = () => t('train.oppMove');
         this.refresh();
         await sleep(300);
         if (tok !== this.token) return;
@@ -476,7 +489,7 @@
         return this.trainStep();
       }
       const n = tr.expected(path).length;
-      this.trainMsg = 'Ваш ход' + (n > 1 ? ` — по теории здесь ${n} продолжения, подойдёт любое.` : '.');
+      this.trainMsg = () => (n > 1 ? t('train.yourMoveN', { n }) : t('train.yourMove'));
       this.refresh();
     }
 
@@ -492,7 +505,8 @@
         v.marks.set(m.from, 'bad'); v.marks.set(m.to, 'bad');
         v.requestRender();
         setTimeout(() => { v.marks.delete(m.from); v.marks.delete(m.to); v.requestRender(); }, 650);
-        this.trainMsg = `${san} — не по теории. Ошибок: ${tr.mistakes}.` + (tr.mistakes >= 2 ? ' Смотрите подсказку на доске.' : '');
+        const mistakes = tr.mistakes;
+        this.trainMsg = () => t('train.wrong', { san, n: mistakes }) + (mistakes >= 2 ? t('train.seeArrow') : '');
         if (tr.mistakes >= 2) this.showTrainArrow(tr.target && tr.target.sans[path.length] || res.expected[0]);
         this.refresh();
         return;
@@ -509,7 +523,7 @@
       if (!tr.userTurn(path)) return;
       const san = tr.hint(path);
       this.showTrainArrow(san);
-      this.trainMsg = 'Подсказка: ' + san;
+      this.trainMsg = () => t('train.hint', { san });
       this.refresh();
     }
 
@@ -526,8 +540,11 @@
       const res = tr.complete(this.game.sans());
       this.trainResult = res;
       LC.Sound.play(res.clean ? 'success' : 'click');
-      const name = res.line ? `«${res.line.name}»` : '';
-      this.trainMsg = res.clean ? `Линия ${name} пройдена без ошибок!` : `Линия ${name} пройдена. Ошибок: ${res.mistakes}, подсказок: ${res.hints}.`;
+      this.trainMsg = () => {
+        const line = res.line && (tr.lines.find(l => l.idx === res.line.idx) || res.line);
+        const name = line ? LC.I18N.quote(line.name) : '';
+        return (res.clean ? t('train.clean', { name }) : t('train.done', { name, m: res.mistakes, h: res.hints })).replace(/\s{2,}/g, ' ');
+      };
       if (res.line && res.line.note && this.game.ply) this.game.history[this.game.ply - 1].comment = res.line.note;
       this.refresh();
     }
@@ -538,11 +555,18 @@
       if (!line) return;
       const g = new LC.Game();
       line.sans.forEach(s => g.move(s));
-      g.headers = { Event: fam.name + ': ' + line.name, White: '', Black: '' };
-      g.startComment = fam.idea || '';
-      if (line.defPly > 0 && line.defPly < line.sans.length) g.history[line.defPly - 1].comment = 'Позиция варианта «' + line.name + '».';
-      if (g.ply) g.history[g.ply - 1].comment = (g.history[g.ply - 1].comment ? g.history[g.ply - 1].comment + ' ' : '') + (line.note || '');
+      // подписи партии-урока; при смене языка пишутся заново
+      const labels = () => {
+        const f = LC.Book.family(familyId) || fam, l = f.lines.find(x => x.idx === idx) || line;
+        g.startComment = f.idea || '';
+        g.history.forEach(e => { e.comment = ''; });
+        if (l.defPly > 0 && l.defPly < l.sans.length) g.history[l.defPly - 1].comment = t('study.position', { name: LC.I18N.quote(l.name) });
+        if (g.ply) g.history[g.ply - 1].comment = (g.history[g.ply - 1].comment ? g.history[g.ply - 1].comment + ' ' : '') + (l.note || '');
+        return { Event: f.name + ': ' + l.name, White: '', Black: '' };
+      };
+      g.headers = labels();
       this.loadGame(g, { study: { fam, line }, flipped: fam.side === 'b' });
+      this.relabelFn = labels;
     }
 
     /* ------------------------------ Демо ------------------------------ */
@@ -601,7 +625,7 @@
       });
       const st = g.status();
       if (st.over && g.ply) box.appendChild(el('div', { class: 'mv-result' }, st.result));
-      if (!g.ply) box.appendChild(el('div', { class: 'mv-empty' }, 'Ходов пока нет'));
+      if (!g.ply) box.appendChild(el('div', { class: 'mv-empty' }, t('moves.none')));
       const act = $('.mv.active', box);
       if (act) {
         const top = act.offsetTop - box.offsetTop;
@@ -618,12 +642,12 @@
       const g = this.game, line = $('#statusLine'), head = $('#gameHead');
       let text = '';
       const st = g.status(this.ply);
-      if (this.thinking) text = 'Компьютер думает…';
-      else if (this.mode === 'train') text = this.trainMsg;
-      else if (st.over && this.ply === g.ply) text = RESULT_TEXT[st.result] + (LC.REASONS[st.reason] ? ' — ' + LC.REASONS[st.reason] : '');
+      if (this.thinking) text = t('status.thinking');
+      else if (this.mode === 'train') text = this.trainText();
+      else if (st.over && this.ply === g.ply) text = resultText(st.result) + (st.reason ? ' — ' + reasonText(st.reason) : '');
       else {
-        text = (st.turn === 'w' ? 'Ход белых' : 'Ход чёрных') + (st.check ? ' — шах!' : '');
-        if (!this.isLive()) text = `Просмотр: полуход ${this.ply} из ${g.ply}. ` + text;
+        text = t(st.turn === 'w' ? 'status.white' : 'status.black') + (st.check ? t('status.check') : '');
+        if (!this.isLive()) text = t('status.view', { ply: this.ply, total: g.ply }) + text;
       }
       line.textContent = text;
       line.className = 'statusline' + (st.check && !st.over ? ' check' : '') + (this.thinking ? ' thinking' : '');
@@ -631,7 +655,7 @@
       const op = LC.Book.nameAt(g, this.ply);
       const h = g.headers;
       head.innerHTML = '';
-      const modeName = { play: this.players.w !== this.players.b ? 'Против компьютера' : 'Два игрока', view: this.study ? 'Изучение дебюта' : 'Просмотр партии', train: 'Тренировка дебюта' }[this.mode];
+      const modeName = t({ play: this.players.w !== this.players.b ? 'mode.ai' : 'mode.human', view: this.study ? 'mode.study' : 'mode.view', train: 'mode.train' }[this.mode]);
       head.appendChild(el('div', { class: 'gh-mode' }, modeName));
       if (h.Event && this.mode !== 'play') head.appendChild(el('div', { class: 'gh-title' }, h.Event));
       if (this.mode === 'view' && !this.study) {
@@ -640,7 +664,7 @@
         if (meta) head.appendChild(el('div', { class: 'muted small' }, meta));
       }
       if (this.mode !== 'train' || (this.trainer && this.trainer.done)) {
-        head.appendChild(el('div', { class: 'gh-opening' }, op ? '📖 ' + op.name : (g.ply ? '' : 'Начальная позиция')));
+        head.appendChild(el('div', { class: 'gh-opening' }, op ? '📖 ' + op.name : (g.ply ? '' : t('start.pos'))));
       }
     }
 
@@ -657,10 +681,10 @@
       const diff = mat('w') - mat('b');
       const standard = g.startFen === LC.START_FEN;
       const fill = (bar, color) => {
-        const name = color === 'w' ? (g.headers.White || 'Белые') : (g.headers.Black || 'Чёрные');
+        const name = color === 'w' ? (g.headers.White || t('color.w')) : (g.headers.Black || t('color.b'));
         bar.innerHTML = '';
         bar.appendChild(el('span', { class: 'pdot ' + color }));
-        bar.appendChild(el('span', { class: 'pname' }, name || (color === 'w' ? 'Белые' : 'Чёрные')));
+        bar.appendChild(el('span', { class: 'pname' }, name || t(color === 'w' ? 'color.w' : 'color.b')));
         const caps = el('span', { class: 'pcaps' });
         if (standard) {
           const opp = color === 'w' ? 'b' : 'w';
@@ -674,7 +698,7 @@
         if (d > 0) bar.appendChild(el('span', { class: 'pdiff' }, '+' + d));
         const turn = pos.turnColor() === color && !g.status(this.ply).over;
         bar.classList.toggle('turn', turn);
-        if (this.thinking && turn) bar.appendChild(el('span', { class: 'pthink' }, 'думает…'));
+        if (this.thinking && turn) bar.appendChild(el('span', { class: 'pthink' }, t('bar.thinking')));
       };
       const topColor = this.view.flipped ? 'w' : 'b';
       fill($('#barTop'), topColor);
@@ -693,7 +717,22 @@
       dis('#btnResign', this.ended || !this.game.ply);
       dis('#btnDraw', this.ended || !this.game.ply);
       dis('#btnSave', this.saved && !!this.dbId);
-      $('#btnAutoplay').textContent = this.autoplayOn ? '⏸ Пауза' : '▶ Авто';
+      $('#btnAutoplay').textContent = t(this.autoplayOn ? 'nav.pause' : 'nav.auto');
+    }
+
+    /** Текст тренажёра: строка или функция (чтобы он переводился при смене языка). */
+    trainText() { const m = this.trainMsg; return typeof m === 'function' ? m() : (m || ''); }
+
+    /** Смена языка: книга дебютов уже пересобрана; обновить свои подписи и перерисовать. */
+    relabel() {
+      if (this.trainer) this.trainer.relink(LC.Book.family(this.trainer.family.id));
+      if (this.study) {
+        const f = LC.Book.family(this.study.fam.id);
+        if (f) this.study = { fam: f, line: f.lines.find(l => l.idx === this.study.line.idx) || this.study.line };
+      }
+      if (this.relabelFn) Object.assign(this.game.headers, this.relabelFn());
+      this.refresh();
+      if (!$('#banner').classList.contains('hidden') && this.ended) this.showBanner(this.game.status());
     }
 
     /* ------------------------------ Кнопки ------------------------------ */
@@ -726,7 +765,7 @@
       });
       $('#btnUndo').addEventListener('click', () => this.undo());
       $('#btnResign').addEventListener('click', async () => {
-        if (await LC.UI.confirmBox('Сдаться?', 'Партия будет записана как поражение.', 'Сдаться')) this.resign();
+        if (await LC.UI.confirmBox(t('resign.title'), t('resign.text'), t('resign.ok'))) this.resign();
       });
       $('#btnDraw').addEventListener('click', () => this.offerDraw());
       $('#btnHint').addEventListener('click', () => this.hint());
@@ -746,24 +785,24 @@
       const pgn = LC.PGN.write(this.game);
       const fen = this.game.fenAt(this.ply);
       const body = el('div', null,
-        el('label', { class: 'lbl' }, 'PGN партии'),
+        el('label', { class: 'lbl' }, t('pgn.game')),
         el('textarea', { class: 'code', rows: 10, readonly: true }, pgn),
-        el('label', { class: 'lbl' }, 'FEN текущей позиции'),
+        el('label', { class: 'lbl' }, t('pgn.fen')),
         el('input', { class: 'code', value: fen, readonly: true }));
-      const r = await modal({ title: 'Запись партии', body, actions: [{ label: 'Скопировать PGN', value: 'pgn' }, { label: 'Скачать .pgn', value: 'file' }, { label: 'Закрыть', value: null, primary: true }] });
-      if (r === 'pgn') { try { await navigator.clipboard.writeText(pgn); toast('PGN скопирован', 'ok'); } catch (e) { toast('Не удалось скопировать', 'err'); } }
-      if (r === 'file') LC.UI.download('partiya.pgn', pgn, 'application/x-chess-pgn');
+      const r = await modal({ title: t('pgn.title'), body, actions: [{ label: t('pgn.copy'), value: 'pgn' }, { label: t('pgn.download'), value: 'file' }, { label: t('ui.close'), value: null, primary: true }] });
+      if (r === 'pgn') { try { await navigator.clipboard.writeText(pgn); toast(t('pgn.copied'), 'ok'); } catch (e) { toast(t('pgn.copyFail'), 'err'); } }
+      if (r === 'file') LC.UI.download(t('file.game'), pgn, 'application/x-chess-pgn');
     }
 
     async askPlayFrom() {
       const turn = this.game.positionAt(this.ply).turnColor();
       const r = await modal({
-        title: 'Играть с этой позиции',
-        body: el('p', null, 'Партия продолжится с текущего хода. Последующие ходы будут отброшены (в базе партия не изменится).'),
+        title: t('playFrom.title'),
+        body: el('p', null, t('playFrom.text')),
         actions: [
-          { label: 'Против компьютера', value: 'ai', primary: true },
-          { label: 'Два игрока', value: 'human' },
-          { label: 'Отмена', value: null }
+          { label: t('mode.ai'), value: 'ai', primary: true },
+          { label: t('mode.human'), value: 'human' },
+          { label: t('ui.cancel'), value: null }
         ]
       });
       if (!r) return;

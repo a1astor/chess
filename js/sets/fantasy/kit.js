@@ -789,13 +789,21 @@
         return LC.Sets.captureFor(classic(), t, a.victimType)(a);
       });
     });
-    const list = f => LC.Sets.TYPES.map(t => f.units[t].name.toLowerCase()).join(', ');
+    // описание собирается на языке интерфейса (в немецком существительные не пишутся строчными)
+    const I = LC.I18N;
+    const low = s => (I && I.lang === 'de' ? s : s.toLowerCase());
+    const facName = f => low(I ? I.tx('faction.' + f.id, f.name) : f.name);
+    const list = f => LC.Sets.TYPES.map(t => low(I ? I.tx('unit.' + f.id + '.' + t, f.units[t].name) : f.units[t].name)).join(', ');
+    const describe = () => def.description ||
+      (I ? I.t('fantasy.desc', { w: facName(FW), wu: list(FW), b: facName(FB), bu: list(FB) })
+        : `Белые — ${facName(FW)} (${list(FW)}). Чёрные — ${facName(FB)} (${list(FB)}). У каждого юнита своё взятие.`);
     return LC.Sets.register({
       id: def.id,
       name: def.name,
       author: def.author || 'Живые шахматы',
       extends: 'classic',
-      description: def.description || `Белые — ${FW.name.toLowerCase()} (${list(FW)}). Чёрные — ${FB.name.toLowerCase()} (${list(FB)}). У каждого юнита своё взятие.`,
+      description: describe(),
+      describe,
       sides,
       drawPiece(ctx, type, color, size) { drawUnit(sides[color], ctx, type, color, size); },
       captures,

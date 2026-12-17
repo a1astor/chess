@@ -8,10 +8,11 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="logo">♞</span> Живые шахматы</div>
+    <div class="brand"><span class="logo">♞</span> <span data-i18n="app.title">Живые шахматы</span></div>
     <div class="top-actions">
-      <button id="btnSound" class="icon-btn" title="Звук вкл/выкл">🔊</button>
-      <button id="btnFlip" class="icon-btn" title="Перевернуть доску (F)">⇅</button>
+      <select id="langSel" class="lang-sel" data-i18n-title="top.lang" title="Язык"></select>
+      <button id="btnSound" class="icon-btn" data-i18n-title="top.sound" title="Звук вкл/выкл">🔊</button>
+      <button id="btnFlip" class="icon-btn" data-i18n-title="top.flip" title="Перевернуть доску (F)">⇅</button>
     </div>
   </header>
 
@@ -27,47 +28,47 @@
         <div class="player-bar" id="barBottom"></div>
         <div class="statusline" id="statusLine"></div>
         <div class="navbar">
-          <button data-nav="start" title="В начало (Home)">⏮</button>
-          <button data-nav="prev" title="Назад (←)">◀</button>
-          <button data-nav="play" id="btnAutoplay" title="Автопроигрывание с анимациями">▶ Авто</button>
-          <button data-nav="next" title="Вперёд (→)">▶</button>
-          <button data-nav="end" title="В конец (End)">⏭</button>
+          <button data-nav="start" data-i18n-title="nav.start" title="В начало (Home)">⏮</button>
+          <button data-nav="prev" data-i18n-title="nav.prev" title="Назад (←)">◀</button>
+          <button data-nav="play" id="btnAutoplay" data-i18n-title="nav.play" title="Автопроигрывание с анимациями">▶ Авто</button>
+          <button data-nav="next" data-i18n-title="nav.next" title="Вперёд (→)">▶</button>
+          <button data-nav="end" data-i18n-title="nav.end" title="В конец (End)">⏭</button>
         </div>
       </div>
     </section>
 
     <aside class="side">
       <nav class="tabs">
-        <button data-tab="game" class="active">Партия</button>
-        <button data-tab="db">База</button>
-        <button data-tab="openings">Дебюты</button>
-        <button data-tab="sets">Фигуры</button>
-        <button data-tab="settings">⚙</button>
+        <button data-tab="game" class="active" data-i18n="tab.game">Партия</button>
+        <button data-tab="db" data-i18n="tab.db">База</button>
+        <button data-tab="openings" data-i18n="tab.openings">Дебюты</button>
+        <button data-tab="sets" data-i18n="tab.sets">Фигуры</button>
+        <button data-tab="settings" data-i18n-title="tab.settings" title="Настройки">⚙</button>
       </nav>
 
       <div class="tab-panel active" id="tab-game">
         <div class="card">
           <div class="form-row">
-            <label class="lbl">Режим
+            <label class="lbl"><span data-i18n="ng.mode">Режим</span>
               <select id="ngMode">
-                <option value="ai">Против компьютера</option>
-                <option value="human">Два игрока</option>
+                <option value="ai" data-i18n="mode.ai">Против компьютера</option>
+                <option value="human" data-i18n="mode.human">Два игрока</option>
               </select>
             </label>
           </div>
           <div class="form-row" id="ngAiRow">
-            <label class="lbl">Цвет
+            <label class="lbl"><span data-i18n="ng.color">Цвет</span>
               <select id="ngColor">
-                <option value="w">Белые</option>
-                <option value="b">Чёрные</option>
-                <option value="r">Случайно</option>
+                <option value="w" data-i18n="color.w">Белые</option>
+                <option value="b" data-i18n="color.b">Чёрные</option>
+                <option value="r" data-i18n="color.r">Случайно</option>
               </select>
             </label>
-            <label class="lbl">Уровень
+            <label class="lbl"><span data-i18n="ng.level">Уровень</span>
               <select id="ngLevel"></select>
             </label>
           </div>
-          <button class="btn primary wide" id="btnNewGame">Новая партия</button>
+          <button class="btn primary wide" id="btnNewGame" data-i18n="ng.new">Новая партия</button>
         </div>
 
         <div class="card">
@@ -75,16 +76,16 @@
           <div class="moves" id="moveList"></div>
           <div class="comment hidden" id="moveComment"></div>
           <div class="btn-row">
-            <button class="btn" id="btnUndo">↶ Отменить ход</button>
-            <button class="btn" id="btnHint">💡 Подсказка</button>
-            <button class="btn" id="btnDraw">½ Ничья</button>
-            <button class="btn" id="btnResign">⚑ Сдаться</button>
+            <button class="btn" id="btnUndo" data-i18n="btn.undo">↶ Отменить ход</button>
+            <button class="btn" id="btnHint" data-i18n="btn.hint">💡 Подсказка</button>
+            <button class="btn" id="btnDraw" data-i18n="btn.draw">½ Ничья</button>
+            <button class="btn" id="btnResign" data-i18n="btn.resign">⚑ Сдаться</button>
           </div>
           <div class="btn-row">
-            <button class="btn" id="btnSave">💾 В базу</button>
+            <button class="btn" id="btnSave" data-i18n="btn.save">💾 В базу</button>
             <button class="btn" id="btnCopyPgn">PGN / FEN</button>
-            <button class="btn" id="btnAddLine">＋ В репертуар</button>
-            <button class="btn primary hidden" id="btnPlayFrom">▶ Играть отсюда</button>
+            <button class="btn" id="btnAddLine" data-i18n="btn.addLine">＋ В репертуар</button>
+            <button class="btn primary hidden" id="btnPlayFrom" data-i18n="btn.playFrom">▶ Играть отсюда</button>
           </div>
         </div>
       </div>
@@ -92,9 +93,9 @@
       <div class="tab-panel" id="tab-db">
         <div class="card">
           <div class="form-row">
-            <input id="dbSearch" type="search" placeholder="Поиск: игрок, турнир, дебют, год…">
-            <select id="dbResult" title="Результат">
-              <option value="">Все</option>
+            <input id="dbSearch" type="search" data-i18n-ph="db.search" placeholder="Поиск: игрок, турнир, дебют, год…">
+            <select id="dbResult" data-i18n-title="db.result" title="Результат">
+              <option value="" data-i18n="ui.all">Все</option>
               <option value="1-0">1-0</option>
               <option value="0-1">0-1</option>
               <option value="1/2-1/2">½-½</option>
@@ -102,10 +103,10 @@
             </select>
           </div>
           <div class="btn-row">
-            <label class="btn">📂 Импорт PGN<input type="file" id="dbImport" accept=".pgn,.txt" multiple hidden></label>
-            <button class="btn" id="dbPaste">Вставить PGN</button>
-            <button class="btn" id="dbExport">⬇ Экспорт</button>
-            <button class="btn danger" id="dbClear">Очистить</button>
+            <label class="btn"><span data-i18n="db.import">📂 Импорт PGN</span><input type="file" id="dbImport" accept=".pgn,.txt" multiple hidden></label>
+            <button class="btn" id="dbPaste" data-i18n="db.paste">Вставить PGN</button>
+            <button class="btn" id="dbExport" data-i18n="db.export">⬇ Экспорт</button>
+            <button class="btn danger" id="dbClear" data-i18n="db.clear">Очистить</button>
           </div>
           <div class="muted small" id="dbCount"></div>
         </div>
@@ -116,37 +117,37 @@
         <div class="card train hidden" id="trainPanel"></div>
         <div class="card">
           <div class="form-row">
-            <input id="opSearch" type="search" placeholder="Поиск дебюта или варианта…">
+            <input id="opSearch" type="search" data-i18n-ph="op.search" placeholder="Поиск дебюта или варианта…">
             <select id="opSide">
-              <option value="">Все</option>
-              <option value="w">За белых</option>
-              <option value="b">За чёрных</option>
-              <option value="u">Мой репертуар</option>
+              <option value="" data-i18n="ui.all">Все</option>
+              <option value="w" data-i18n="op.forW">За белых</option>
+              <option value="b" data-i18n="op.forB">За чёрных</option>
+              <option value="u" data-i18n="op.mine">Мой репертуар</option>
             </select>
           </div>
-          <p class="muted small">«Изучить» — просмотр линии с пояснениями. «Тренировать» — вы играете за свою сторону, программа отвечает по теории. Линии, пройденные без ошибок, повторяются реже.</p>
-          <button class="btn small" id="btnImportRep">Импорт PGN в репертуар</button>
+          <p class="muted small" data-i18n="op.help">«Изучить» — просмотр линии с пояснениями. «Тренировать» — вы играете за свою сторону, программа отвечает по теории. Линии, пройденные без ошибок, повторяются реже.</p>
+          <button class="btn small" id="btnImportRep" data-i18n="op.importRep">Импорт PGN в репертуар</button>
         </div>
         <div id="opList"></div>
       </div>
 
       <div class="tab-panel" id="tab-sets">
         <div class="card">
-          <h4>Просмотр анимаций взятия</h4>
+          <h4 data-i18n="sets.demoTitle">Просмотр анимаций взятия</h4>
           <div class="form-row">
-            <label class="lbl">Жертва <select id="demoVictim"></select></label>
-            <label class="lbl">Атакуют
-              <select id="demoColor"><option value="w">белые</option><option value="b">чёрные</option></select>
+            <label class="lbl"><span data-i18n="sets.victim">Жертва</span> <select id="demoVictim"></select></label>
+            <label class="lbl"><span data-i18n="sets.attacker">Атакуют</span>
+              <select id="demoColor"><option value="w" data-i18n="sets.white">белые</option><option value="b" data-i18n="sets.black">чёрные</option></select>
             </label>
           </div>
           <div class="demo-btns" id="demoBtns"></div>
-          <button class="btn wide" id="demoAll">▶ Показать все анимации подряд</button>
+          <button class="btn wide" id="demoAll" data-i18n="sets.demoAll">▶ Показать все анимации подряд</button>
         </div>
         <div id="setList" class="set-list"></div>
         <div class="card">
-          <h4>Свой набор фигур</h4>
-          <p class="muted small">Набор — это JS-файл, который вызывает <code>LC.Sets.register({...})</code>: рисует фигуры (или подгружает картинки) и задаёт анимации взятия для каждой фигуры. Шаблон — <code>js/sets/_template.js</code>, подробности — в README.md.</p>
-          <label class="btn">📂 Загрузить набор (.js)<input type="file" id="setFile" accept=".js" hidden></label>
+          <h4 data-i18n="sets.ownTitle">Свой набор фигур</h4>
+          <p class="muted small" data-i18n-html="sets.ownHelp">Набор — это JS-файл, который вызывает <code>LC.Sets.register({...})</code>: рисует фигуры (или подгружает картинки) и задаёт анимации взятия для каждой фигуры. Шаблон — <code>js/sets/_template.js</code>, подробности — в README.md.</p>
+          <label class="btn"><span data-i18n="sets.load">📂 Загрузить набор (.js)</span><input type="file" id="setFile" accept=".js" hidden></label>
         </div>
       </div>
 
@@ -159,6 +160,8 @@
   <div id="toasts"></div>
   <div class="modal hidden" id="modal"><div class="modal-box"></div></div>
 
+  <!-- Языки интерфейса -->
+  <script src="js/i18n.js"></script>
   <!-- Ядро -->
   <script src="js/core/chess.js"></script>
   <script src="js/core/pgn.js"></script>
@@ -181,6 +184,7 @@
   <script src="js/db/storage.js"></script>
   <script src="js/db/samples.js"></script>
   <script src="js/openings/data.js"></script>
+  <script src="js/openings/i18n.js"></script>
   <script src="js/openings/book.js"></script>
   <!-- Интерфейс -->
   <script src="js/ui/board.js"></script>

@@ -48,6 +48,11 @@ code { background: #0003; padding: 1px 5px; border-radius: 4px; font-size: 12px;
   display: inline-flex; align-items: center; justify-content: center;
 }
 .icon-btn:hover { border-color: var(--accent); }
+.lang-sel {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+  height: 34px; padding: 0 6px; cursor: pointer; font-size: 13px; font-weight: 600;
+}
+.lang-sel:hover { border-color: var(--accent); }
 .icon-btn.small { width: 28px; height: 26px; font-size: 13px; background: transparent; border-color: transparent; opacity: .6; }
 .icon-btn.small:hover { opacity: 1; border-color: var(--err); }
 

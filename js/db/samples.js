@@ -1,4 +1,4 @@
-/* Классические партии для начального наполнения базы. */
+/* Классические партии для начального наполнения базы (на языке интерфейса). */
 (function (root) {
   'use strict';
   root.LC.SAMPLE_PGN = `
@@ -60,4 +60,29 @@
 32. Qb8 b5 33. h4 h5 34. Ne5 Kg7 35. Kg1 Bc5+ 36. Kf1 Ng3+ 37. Ke1 Bb4+
 38. Kd1 Bb3+ 39. Kc1 Ne2+ 40. Kb1 Nc3+ 41. Kc1 Rc2# 0-1
 `;
+  // заголовки образцов на других языках
+  const NAMES = {
+    en: {
+      'Бессмертная партия': 'Immortal Game', 'Вечнозелёная партия': 'Evergreen Game',
+      'Партия в опере': 'Opera Game', 'Партия века': 'Game of the Century',
+      'Лондон': 'London', 'Берлин': 'Berlin', 'Париж': 'Paris', 'Нью-Йорк': 'New York',
+      'Адольф Андерсен': 'Adolf Anderssen', 'Лионель Кизерицкий': 'Lionel Kieseritzky', 'Жан Дюфрен': 'Jean Dufresne',
+      'Пол Морфи': 'Paul Morphy', 'Герцог Брауншвейгский и граф Изуар': 'Duke Karl of Brunswick and Count Isouard',
+      'Дональд Бирн': 'Donald Byrne', 'Роберт Фишер': 'Robert James Fischer'
+    },
+    de: {
+      'Бессмертная партия': 'Unsterbliche Partie', 'Вечнозелёная партия': 'Immergrüne Partie',
+      'Партия в опере': 'Opernpartie', 'Партия века': 'Partie des Jahrhunderts',
+      'Лондон': 'London', 'Берлин': 'Berlin', 'Париж': 'Paris', 'Нью-Йорк': 'New York',
+      'Адольф Андерсен': 'Adolf Anderssen', 'Лионель Кизерицкий': 'Lionel Kieseritzky', 'Жан Дюфрен': 'Jean Dufresne',
+      'Пол Морфи': 'Paul Morphy', 'Герцог Брауншвейгский и граф Изуар': 'Herzog Karl von Braunschweig und Graf Isouard',
+      'Дональд Бирн': 'Donald Byrne', 'Роберт Фишер': 'Robert James Fischer'
+    }
+  };
+  /** PGN образцов с заголовками на языке lang. */
+  root.LC.samplePgn = lang => {
+    const map = NAMES[lang];
+    if (!map) return root.LC.SAMPLE_PGN;
+    return root.LC.SAMPLE_PGN.replace(/"([^"]*)"\]/g, (m, v) => '"' + (map[v] || v) + '"]');
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

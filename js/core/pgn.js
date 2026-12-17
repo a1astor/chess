@@ -6,6 +6,8 @@
   const LC = root.LC;
 
   const RESULT_RE = /^(1-0|0-1|1\/2-1\/2|\*)$/;
+  // тексты ошибок — на языке интерфейса, если модуль переводов загружен
+  const msg = (key, v, ru) => (LC.t ? LC.t(key, v) : ru);
 
   /** Разбирает текст PGN в массив «сырых» партий { headers, moves[], comments[], result }. */
   function parse(text) {
@@ -69,12 +71,12 @@
   function toGame(raw) {
     const fen = raw.headers.FEN || undefined;
     let g;
-    try { g = new LC.Game(fen); } catch (e) { g = new LC.Game(); g.error = 'Неверный FEN в заголовке'; }
+    try { g = new LC.Game(fen); } catch (e) { g = new LC.Game(); g.error = msg('pgn.badFen', null, 'Неверный FEN в заголовке'); }
     g.headers = Object.assign({}, raw.headers);
     g.startComment = raw.comments[0] || '';
     for (let k = 0; k < raw.moves.length; k++) {
       const e = g.move(raw.moves[k]);
-      if (!e) { g.error = `Недопустимый ход «${raw.moves[k]}» (полуход ${k + 1})`; break; }
+      if (!e) { g.error = msg('pgn.badMove', { san: raw.moves[k], n: k + 1 }, `Недопустимый ход «${raw.moves[k]}» (полуход ${k + 1})`); break; }
       if (raw.comments[k + 1]) e.comment = raw.comments[k + 1];
     }
     const st = g.status();

@@ -64,7 +64,7 @@
   }
 
   function confirmBox(title, text, okLabel) {
-    return modal({ title, body: el('p', null, text), actions: [{ label: 'Отмена', value: false }, { label: okLabel || 'Да', value: true, danger: true }] });
+    return modal({ title, body: el('p', null, text), actions: [{ label: LC.t('ui.cancel'), value: false }, { label: okLabel || LC.t('ui.yes'), value: true, danger: true }] });
   }
 
   /** Иконка фигуры текущего набора (canvas). */

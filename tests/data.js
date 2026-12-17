@@ -3,12 +3,14 @@
 globalThis.performance = globalThis.performance || require('perf_hooks').performance;
 const store = {};
 globalThis.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+require('../js/i18n.js');
 require('../js/core/chess.js');
 require('../js/core/pgn.js');
 require('../js/core/ai.js');
 require('../js/db/storage.js');
 require('../js/db/samples.js');
 require('../js/openings/data.js');
+require('../js/openings/i18n.js');
 require('../js/openings/book.js');
 const LC = globalThis.LC;
 
@@ -20,6 +22,31 @@ LC.Book.build();
 check(LC.Book.errors.length === 0, 'ошибки в дебютах: ' + JSON.stringify(LC.Book.errors));
 const nLines = LC.Book.families.reduce((s, f) => s + f.lines.length, 0);
 console.log(`Дебюты: ${LC.Book.families.length} семейств, ${nLines} линий, ${LC.Book.named.size} названных позиций, ${LC.Book.tree.size} книжных узлов`);
+
+// 1б. Переводы: строки интерфейса, дебюты, образцы партий
+const I = LC.I18N, cyr = /[А-Яа-яЁё]/;
+for (const lang of ['en', 'de']) {
+  const lacks = Object.keys(I.dict.ru).filter(k => !(k in I.dict[lang]));
+  check(!lacks.length, `${lang}: нет перевода строк ${lacks.join(', ')}`);
+  const TR = LC.OpeningI18n[lang];
+  for (const f of LC.OpeningData.FAMILIES) {
+    const tf = TR.families[f.id];
+    check(tf && tf[2].length === f.lines.length, `${lang}: перевод дебюта ${f.id} (${tf ? tf[2].length : 0} из ${f.lines.length} линий)`);
+  }
+  for (const [, name] of LC.OpeningData.NAMES) check(TR.names[name], `${lang}: нет перевода названия «${name}»`);
+  I.set(lang);
+  LC.Book.build();
+  const texts = [];
+  LC.Book.families.forEach(f => { texts.push(f.name, f.idea); f.lines.forEach(x => texts.push(x.name, x.note || '')); });
+  LC.Book.named.forEach(v => texts.push(v.name));
+  check(!texts.some(x => cyr.test(x)), `${lang}: в дебютах остался русский текст: ${texts.filter(x => cyr.test(x)).slice(0, 3).join(' | ')}`);
+  check(LC.Book.family('sicilian').lines.every(x => cyr.test(x.key)), `${lang}: прогресс тренировок должен храниться по исходным названиям линий`);
+  const sr = LC.PGN.parse(LC.samplePgn(lang));
+  check(sr.length === 4 && !sr.some(r => cyr.test(JSON.stringify(r.headers))), `${lang}: образцы партий не переведены`);
+  console.log(`  ${lang}: ${LC.Book.nameAt(LC.PGN.toGame(sr[0])).name}; ${I.t('status.white')}`);
+}
+I.set('ru');
+LC.Book.build();
 
 // 2. Образцы партий
 const raws = LC.PGN.parse(LC.SAMPLE_PGN);
