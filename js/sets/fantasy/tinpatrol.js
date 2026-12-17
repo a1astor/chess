@@ -308,6 +308,62 @@
     paint(c, YEL, q => sh.circle(q, 0, -0.376, 0.014), { lw: 0.009, bevel: 0.004 });
   }
 
+  // Ускоритель-шутиха для «Обратного отсчёта»
+  /** Фитиль: точка на расстоянии t (0…1) от сопла, в координатах шутихи. */
+  const FUSE = t => [2 * (1 - t) * t * 0.022 + t * t * 0.074, (1 - t) * (1 - t) * 0.188 + 2 * (1 - t) * t * 0.248 + t * t * 0.214];
+  /** Полосатая шутиха с конусом и стабилизаторами, центр в (0, 0), высота ≈ 0.4.
+   *  fuse — сколько осталось фитиля (0…1), spark — фитиль горит. */
+  function booster(c, fuse, spark) {
+    for (const sg of [-1, 1]) paint(c, BLUE, q => { q.moveTo(sg * 0.03, 0.08); q.quadraticCurveTo(sg * 0.072, 0.12, sg * 0.07, 0.18); q.lineTo(sg * 0.03, 0.156); q.closePath(); }, { lw: 0.009 });
+    paint(c, DARK, q => sh.poly(q, [-0.022, 0.15, 0.022, 0.15, 0.031, 0.19, -0.031, 0.19]), { lw: 0.009 });
+    const tube = q => sh.rrect(q, -0.036, -0.122, 0.036, 0.158, 0.01);
+    paint(c, CREAM, tube, { line: false });
+    c.save(); c.beginPath(); tube(c); c.clip();
+    for (const y of [-0.094, -0.03, 0.034, 0.098]) paint(c, RED, q => sh.rect(q, -0.04, y, 0.04, y + 0.03), { line: false, bevel: false });
+    c.restore();
+    c.beginPath(); tube(c); c.strokeStyle = OUT; c.lineWidth = K.olw(c, K.LW); c.stroke();
+    for (const y of [-0.07, 0.1]) paint(c, SILVER, q => sh.rect(q, -0.044, y, 0.044, y + 0.016), { lw: 0.007, bevel: false });
+    paint(c, YEL, q => { q.moveTo(-0.04, -0.118); q.quadraticCurveTo(-0.034, -0.178, 0, -0.214); q.quadraticCurveTo(0.034, -0.178, 0.04, -0.118); q.closePath(); }, { lw: 0.009 });
+    if (fuse > 0.02) {
+      const pts = [];
+      for (let i = 0; i <= 8; i++) pts.push(...FUSE(fuse * i / 8));
+      stroke(c, OUT, 0.017, q => sh.line(q, pts));
+      stroke(c, '#8a6a44', 0.009, q => sh.line(q, pts));
+      if (spark) {
+        const [x, y] = FUSE(fuse);
+        glow(c, x, y, 0.06, '#ffd24a', 0.95);
+        paint(c, '#fff6c2', q => star(q, x, y, 0.026 + 0.008 * Math.random(), 0.009, 6), { flat: true, line: false });
+      }
+    }
+  }
+  /** Задний край рисунка юнита на уровне корпуса (в единицах рисунка, без масштаба юнита); null — не удалось измерить. */
+  function backEdge(a, s) {
+    try {
+      const img = a.scene.spriteImage(s, false), g = img && img.getContext && img.getContext('2d');
+      if (!g) return null;
+      const w = img.width, h = img.height, ext = 1 + 2 * (s.pad || 0);
+      const un = a.vfac && a.vfac.units[s.type], fig = (un && un.scale) || 1;
+      const d = g.getImageData(0, 0, w, h).data;
+      const row = y => Math.round((0.5 + ((y - 0.35) * fig + 0.35) / ext) * h);
+      let best = -1;
+      for (let y = Math.max(0, row(-0.14)); y <= Math.min(h - 1, row(0.2)); y += 2) {
+        for (let x = w - 1; x > best; x--) if (d[(y * w + x) * 4 + 3] > 60) { best = x; break; }
+      }
+      return best < 0 ? null : ((best + 0.5) / w - 0.5) * ext / fig;
+    } catch (e) { return null; }
+  }
+  /** Пламя из сопла: (x, y) — срез сопла, L — длина, w — полуширина (единицы рисунка). */
+  function jet(c, x, y, L, w, time) {
+    L *= 0.85 + 0.15 * Math.sin(time / 23);
+    c.globalCompositeOperation = 'lighter';
+    glow(c, x, y + L * 0.3, w * 2.4, '#ff9a3a', 0.65);
+    c.fillStyle = 'rgba(255,130,40,0.9)';
+    c.beginPath(); c.moveTo(x - w, y); c.quadraticCurveTo(x - w * 0.96, y + L * 0.55, x, y + L); c.quadraticCurveTo(x + w * 0.96, y + L * 0.55, x + w, y); c.fill();
+    c.fillStyle = 'rgba(255,245,190,0.95)';
+    c.beginPath(); c.moveTo(x - w * 0.54, y); c.quadraticCurveTo(x - w * 0.5, y + L * 0.4, x, y + L * 0.66); c.quadraticCurveTo(x + w * 0.5, y + L * 0.4, x + w * 0.54, y); c.fill();
+    c.globalCompositeOperation = 'source-over';
+  }
+
   // Король — робот-командир
   function commander(c, o) {
     at('legF'); boxLeg(c, -0.105, -0.032, 0.19, 0.03);
@@ -643,78 +699,164 @@
     trail();
   }
 
-  // РОБОТ-РАКЕТА: взлёт, разворот в воздухе и пике на жертву — «Бабах!»
+  // РОБОТ-РАКЕТА: «Обратный отсчёт» — перебрасывает жертве на спину шутиху,
+  // «3… 2… 1… Пуск!» — жертва улетает в небо и лопается звёздным фейерверком.
   async function rocketCapture(a) {
-    const s = a.attacker, v = a.victim, S = a.size, u = a.unit, pp = s.puppet;
-    const dir = K.dirSign(a, s, v.x);
-    let fire = 0, smoky = false;
-    const offF = K.attach(a, s, c => {
-      if (fire <= 0.02) return;
-      const f = fire * (0.85 + 0.15 * Math.sin(a.scene.time / 23)), L = 0.24 * f;
-      c.globalCompositeOperation = 'lighter';
-      glow(c, 0, 0.36 + L * 0.3, 0.12 * f, '#ff9a3a', 0.6);
-      c.fillStyle = 'rgba(255,130,40,0.9)';
-      c.beginPath(); c.moveTo(-0.052, 0.33); c.quadraticCurveTo(-0.05, 0.33 + L * 0.55, 0, 0.33 + L); c.quadraticCurveTo(0.05, 0.33 + L * 0.55, 0.052, 0.33); c.fill();
-      c.fillStyle = 'rgba(255,245,190,0.95)';
-      c.beginPath(); c.moveTo(-0.028, 0.33); c.quadraticCurveTo(-0.026, 0.33 + L * 0.4, 0, 0.33 + L * 0.66); c.quadraticCurveTo(0.026, 0.33 + L * 0.4, 0.028, 0.33); c.fill();
-    }, { bone: 'body', layer: 'under' });
-    const offT = a.layer(() => {
-      if (!smoky || Math.random() > 0.55) return;
-      const p = K.world(a, s, 0, 0.4, 'body');
-      a.smoke(p.x, p.y, { count: 1, size: 7, speed: 15, gravity: -10, life: 900 });
-    });
-    // зажигание
-    a.sound('rocket');
-    K.pose(a, s, { armF: { r: -0.35 }, armB: { r: 0.35 } }, 300);
-    a.smoke(s.x, s.y + S * 0.33, { count: 10, speed: 60 });
-    a.tremble(s, 380, 0.8);
-    await a.tween(380, e => { fire = 0.6 * e; });
-    // взлёт: подставка остаётся на клетке
-    const pad = T.leavePad(a, s);
-    smoky = true;
-    s.layer = 2; s.pivotY = 0;
-    await a.tween(440, e => { s.z = S * 1.5 * e; fire = 0.6 + 0.4 * e; }, 'inQuad');
-    // разворот и пике
-    const x0 = s.x, y0 = s.y;
-    await a.tween(320, e => {
-      s.x = a.lerp(x0, (x0 + v.x) / 2, e); s.y = a.lerp(y0, (y0 + v.y) / 2, e);
-      s.z = S * (1.5 + 0.3 * Math.sin(PI / 2 * e));
-      s.rot = dir * PI * 0.62 * e;
-    }, 'outQuad');
-    const x1 = s.x, y1 = s.y, z1 = s.z;
-    await a.tween(240, e => {
-      s.x = a.lerp(x1, v.x, e); s.y = a.lerp(y1, v.y, e);
-      s.z = a.lerp(z1, S * 0.25, e);
-      s.rot = dir * PI * (0.62 + 0.33 * e);
-    }, 'inQuad');
-    // взрыв
-    a.sound('boom'); a.sound('clang');
-    K.hit(a, v.x, v.y - S * 0.05, dir, { count: 24, power: 2, shake: 9 });
-    a.burst(v.x, v.y - S * 0.05, { count: 28, colors: [RED, BLUE, YEL, SILVER, '#ffffff'], shape: 'square', speed: 300, size: 3.2, life: 1100, gravity: 700, spin: 10, floor: v.y + S * 0.34 });
-    a.smoke(v.x, v.y, { count: 14, size: 12, speed: 70 });
-    a.ring(v.x, v.y + S * 0.1, { color: '#ffd27a', to: 60, width: 5, flat: true });
-    a.decal('scorch', a.victimAt.x, a.victimAt.y, { r: 0.4 });
-    pop(a, v.x, v.y - S * 0.55, 'fx.boom', 'Бабах!', '#ffb13a');
-    springBurst(a, v.x, v.y - S * 0.1, 5);
-    const fly = K.launch(a, v, { dx: dir * 1.3, dy: -0.25, h: 1.3, spin: dir * 10, ms: 820 });
-    // ракета отскакивает и выравнивается над клеткой хода
-    const x2 = s.x, y2 = s.y, z2 = s.z, r2 = s.rot;
+    const s = a.attacker, v = a.victim, S = a.size, u = a.unit;
+    // шутиха — у заднего края жертвы: за спиной, а у широких (всадник, башня, танк) — поверх крупа или кормы
+    const edge = backEdge(a, v), wide = edge === null ? v.type === 'n' || v.type === 'r' : edge > 0.27;
+    const BX = wide ? 0.25 : Math.max(0.15, (edge === null ? 0.21 : edge) - 0.02), BY = 0.02, BK = 0.95;
+    const sg = Math.sign(v.sx) || 1;
+    let hold = 0, fuse = 1, burn = false, jetK = 0, onV = false;
+    // шутиха в клешне
+    const offH = K.attach(a, s, c => {
+      if (hold <= 0.01) return;
+      c.translate(-0.15, 0.13); c.scale(BK * hold, BK * hold);
+      booster(c, 1, false);
+    }, { bone: 'handF' });
+    const st = K.stand(a, 0.74), dir = st.dir;
+    a.sound('clink');
+    K.pose(a, s, { armF: { r: 0.45 } }, 240);
+    a.tween(260, e => { hold = e; }, 'outBack');
+    await a.all(K.walk(a, s, st.x, st.y), K.faceDir(a, s, dir));
+    // бросок через голову жертвы: шутиха кувыркается и защёлкивается у неё на спине
+    await K.pose(a, s, { armF: { r: -0.3 }, body: { r: 0.06 } }, 160, 'outQuad');
+    K.pose(a, s, { armF: { r: 2.2 }, body: { r: -0.08 } }, 200, 'outQuad');
+    await a.wait(110);
+    const p0 = K.world(a, s, -0.15, 0.13, 'handF');
+    hold = 0;
+    a.sound('whoosh');
+    const fl = { x: p0.x, y: p0.y, r: 0 };
+    const offFly = a.layer(ctx => {
+      ctx.translate(fl.x, fl.y); ctx.rotate(fl.r); ctx.scale(S * BK * sg, S * BK);
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      booster(ctx, 1, false);
+    }, 'over');
     await a.tween(460, e => {
-      s.x = a.lerp(x2, a.to.x, e); s.y = a.lerp(y2, a.to.y, e);
-      s.z = a.lerp(z2, S * 0.9, e);
-      s.rot = a.lerp(r2, 0, e);
-    }, 'outQuad');
-    // посадка
-    await a.tween(420, e => { s.z = S * 0.9 * (1 - e); fire = 1 - 0.6 * e; pad.set(1 - e); }, 'outQuad');
-    s.z = 0; s.layer = 1;
-    smoky = false;
+      const p1 = K.world(a, v, BX, BY);
+      fl.x = a.lerp(p0.x, p1.x, e); fl.y = a.lerp(p0.y, p1.y, e) - Math.sin(PI * e) * S * 0.6;
+      fl.r = dir * PI * 2 * e;
+    }, 'inOutQuad');
+    offFly(); onV = true;
+    const offB = K.attach(a, v, c => {
+      if (!onV) return;
+      c.translate(BX, BY); c.scale(BK, BK);
+      if (jetK > 0.02) jet(c, 0, 0.188, 0.3 * jetK, 0.034, a.scene.time);
+      booster(c, fuse, burn);
+    }, { layer: wide ? 'over' : 'under' });
+    a.sound('clink'); a.sound('clang');
+    const pb = K.world(a, v, BX, BY);
+    a.burst(pb.x, pb.y, { count: 7, colors: ['#fff6c2', '#ffe066'], shape: 'star', speed: 140, size: 3, life: 420, drag: 3 });
+    const sx0 = v.sx;
+    v.pivotY = 0.38;
+    a.tween(240, e => { const k = Math.sin(PI * e); v.sy = 1 - 0.1 * k; v.sx = sx0 * (1 + 0.06 * k); }).then(() => { v.sy = 1; v.sx = sx0; });
+    K.pose(a, v, { head: { r: -0.22 } }, 200);
+    K.pose(a, s, { armF: { r: 0 }, body: { r: 0 } }, 280);
+    // отскок назад на маленьких дюзах
+    await a.wait(120);
+    const st2 = K.stand(a, 1.38), hx = s.x, hy = s.y;
+    a.sound('puff');
+    a.smoke(s.x, s.y + S * 0.3, { count: 7, speed: 45, size: 8 });
+    await a.tween(420, e => { s.x = a.lerp(hx, st2.x, e); s.y = a.lerp(hy, st2.y, e); s.z = S * 0.3 * Math.sin(PI * e); }, 'inOutQuad');
+    s.z = 0;
     a.sound('thud');
-    K.dust(a, s.x, s.y + S * 0.33, { count: 12, speed: 70 });
+    K.dust(a, s.x, s.y + S * 0.33, { count: 6, speed: 40 });
+    // обратный отсчёт: фитиль горит, цифры над жертвой
+    burn = true;
+    a.sound('fuse');
+    const offSp = a.layer(() => {
+      if (!burn || Math.random() > 0.5) return;
+      const [fx, fy] = FUSE(fuse), p = K.world(a, v, BX + fx * BK, BY + fy * BK);
+      a.emit({ x: p.x, y: p.y, vx: a.rand(-60, 60) * u, vy: a.rand(-90, -20) * u, gravity: 260 * u, size: a.rand(1, 1.8) * u, color: a.pick(['#fff6c2', '#ffd24a', '#ff9a2a']), shape: 'glow', blend: 'lighter', life: a.rand(200, 380) });
+    });
+    // над жертвой цифры; если над ней край доски — сбоку, ближе к центру
+    const W = (a.view && a.view.size) || S * 8, side = v.x < W / 2 ? 1 : -1;
+    const high = v.y - S * 0.7 > S * 0.35;
+    const tx = high ? v.x : v.x + side * S * 0.8, ty = high ? v.y - S * 0.7 : v.y - S * 0.15;
+    const nums = ['3', '2', '1'];
+    for (let i = 0; i < 3; i++) {
+      a.sound('tick');
+      pop(a, tx, ty, null, nums[i], i === 2 ? '#ffd24a' : '#ffffff', { ms: 470, size: 28 });
+      if (i === 1) K.pose(a, v, { head: { r: 0.18 } }, 200);
+      if (i === 2) { K.pose(a, v, { armF: { r: 2.3 }, armB: { r: -2.3 }, head: { r: 0.25 } }, 180, 'outBack'); a.tremble(v, 420, 0.9); }
+      const f0 = fuse;
+      await a.tween(440, e => { fuse = f0 - 0.29 * e; });
+    }
+    // пуск
+    burn = false; fuse = 0; offSp();
+    a.sound('rocket'); a.sound('whistle');
+    pop(a, tx, ty, 'fx.liftoff', 'Пуск!', '#ff9a3a', { size: 22 });
+    // путь в экранных координатах: прямо вверх, а если сверху мало места — мёртвая петля над своей клеткой
+    const x0 = v.x, y0 = v.y, cl = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+    // сколько места над жертвой до второй от края горизонтали; в объёме дальние ряды сжаты — считаем по экрану
+    let room = y0 - S * 1.05;
+    const V = a.view;
+    if (V && V.tilt && V.proj && V._ground && V.bscale) {
+      const gp = V._ground(v);
+      room = (V.proj(gp.x, gp.y).y - V.proj(gp.x, S * 1.05).y) / V.bscale(gp.y);
+    }
+    const straight = room >= S * 1.3;
+    let P;
+    if (straight) {
+      const H = Math.min(S * 2.9, room), by = y0 - H, bx = cl(x0, S * 1.1, W - S * 1.1);
+      P = [[x0, y0], [x0, y0 - H * 0.5], [bx, by + H * 0.35], [bx, by]];
+    } else {
+      // у кубической кривой с перекрещёнными опорами выходит петля: вверх-вбок, через верх и обратно к клетке
+      const bx = cl(x0, S * 0.9, W - S * 0.9), by = y0 - Math.min(S * 0.25, room), top = y0 - Math.min(S, room + S * 0.45);
+      const yt = (8 * top - y0 - by) / 6;
+      P = [[x0, y0], [bx + side * S * 2.2, yt], [bx - side * S * 2.2, yt], [bx, by]];
+    }
+    const bez = (k, t) => { const m = 1 - t; return m * m * m * P[0][k] + 3 * m * m * t * P[1][k] + 3 * m * t * t * P[2][k] + t * t * t * P[3][k]; };
+    const dbez = (k, t) => { const m = 1 - t; return 3 * m * m * (P[1][k] - P[0][k]) + 6 * m * t * (P[2][k] - P[1][k]) + 3 * t * t * (P[3][k] - P[2][k]); };
+    a.focus([a.from, a.victimAt, a.to, { x: P[3][0], y: P[3][1] }], { margin: { t: 1.7, l: 1.3, r: 1.3 } });
+    const pad = T.leavePad(a, v);
+    jetK = 0.6;
+    a.smoke(v.x, v.y + S * 0.3, { count: 14, speed: 80, size: 10 });
+    K.pose(a, s, { head: { r: 0.35 } }, 500);
+    if (v.puppet) v.puppet.flail = 1;
+    v.layer = 2; v.pivotY = 0;
+    const gEnd = Math.max(y0, P[3][1] + S * 0.9);
+    await a.tween(straight ? 950 : 1150, (e, t) => {
+      const q = straight ? t * t : Math.pow(t, 1.4);
+      const sy = bez(1, q), g = Math.max(a.lerp(y0, gEnd, q), sy);
+      v.x = bez(0, q) + S * 0.08 * Math.sin(t * PI * 3) * (straight ? 1 : 0.4);
+      v.y = g; v.z = g - sy;
+      let dx = dbez(0, q), dy = dbez(1, q);
+      const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+      v.rot = Math.atan2(dx, -dy) * 0.9 + 0.22 * Math.sin(t * PI * 6) * (1 - 0.6 * t);
+      jetK = 0.6 + 0.4 * Math.min(1, t * 3);
+      const p = K.world(a, v, BX, BY + 0.24);
+      for (let i = 0; i < 2; i++) a.emit({ x: p.x + a.rand(-2, 2) * u, y: p.y, vx: (-dx * 80 + a.rand(-30, 30)) * u, vy: (-dy * 80 + a.rand(-30, 30)) * u, gravity: 160 * u, size: a.rand(1.4, 2.8) * u, color: a.pick(['#fff6c2', '#ffd24a', '#ff9a2a']), shape: 'glow', blend: 'lighter', life: a.rand(350, 700) });
+      if (Math.random() < 0.3) a.smoke(p.x, p.y, { count: 1, size: 6, speed: 12, gravity: -8, life: 800 });
+    }, 'linear');
+    // фейерверк
+    const c0 = K.world(a, v, 0, 0.05);
+    v.visible = false; onV = false; jetK = 0; offB(); offH();
+    a.sound('boom'); a.sound('crackle');
+    a.flash('#fff3c4', 140, 0.35);
+    a.shake(3, 200);
+    const COLS = ['#ff5a5a', '#ffd24a', '#6ad1ff', '#9dff7a', '#ff8ad8', '#ffffff'];
+    a.burst(c0.x, c0.y, { count: 56, colors: COLS, shape: 'spark', speed: 270, minSpeed: 0.8, drag: 2.4, gravity: 110, life: 1300, size: 2.2, blend: 'lighter', len: 0.05, fadeStart: 0.45 });
+    a.burst(c0.x, c0.y, { count: 22, colors: COLS, shape: 'star', speed: 180, minSpeed: 0.55, drag: 2.2, gravity: 80, life: 1500, size: 4.2, spin: 5, fadeStart: 0.5 });
+    a.burst(c0.x, c0.y, { count: 10, colors: ['#ffffff', '#fff1b8'], shape: 'glow', speed: 60, size: 7, life: 500, blend: 'lighter' });
+    a.ring(c0.x, c0.y, { color: '#fff1b8', to: 78, width: 4, ms: 520 });
+    K.pose(a, s, { armF: { r: 2.4 }, armB: { r: -2.4 }, head: { r: 0.25 } }, 220, 'outBack');
+    // трескучие огоньки и блёстки, оседающие на клетку
+    const gy = a.victimAt.y;
+    a.tween(700, (e, t) => {
+      if (t > 0.3 && Math.random() < 0.3) {
+        const an = a.rand(0, PI * 2), r = a.rand(0.5, 1.1) * S;
+        a.burst(c0.x + Math.cos(an) * r, c0.y + Math.sin(an) * r * 0.8, { count: 4, colors: ['#ffffff', '#fff6c2'], shape: 'glow', speed: 40, size: 2.4, life: 260, blend: 'lighter' });
+      }
+      if (Math.random() < 0.7) a.emit({ x: c0.x + a.rand(-0.55, 0.55) * S, y: c0.y + a.rand(-0.4, 0.4) * S, vx: a.rand(-12, 12) * u, vy: a.rand(1.6, 2.2) * S, size: a.rand(1.8, 3) * u, color: a.pick(['#ffe066', '#fff6c2', '#ff9ad5', '#8fd8ff']), shape: 'star', blend: 'lighter', rot: a.rand(0, 6), vr: a.rand(-5, 5), life: a.rand(2100, 2700), floor: Math.max(gy + a.rand(-0.22, 0.34) * S, c0.y + a.rand(0.1, 0.3) * S), bounce: 0, fadeStart: 0.72 });
+    });
+    await a.wait(380);
+    K.pose(a, s, { armF: { r: 0 }, armB: { r: 0 }, head: { r: 0 } }, 320, 'inOutQuad');
+    await a.wait(420);
+    a.decal('stars', a.victimAt.x, a.victimAt.y, { color: '#ffe066' });
+    a.focus([a.from, a.victimAt, a.to]);
+    await a.tween(420, e => { pad.set(1 - e); });
     pad.done();
-    await a.tween(240, e => { fire = 0.4 * (1 - e); });
-    offF(); offT();
-    K.pose(a, s, { armF: { r: 0 }, armB: { r: 0 } }, 260);
-    await fly;
     await K.finish(a);
   }
 

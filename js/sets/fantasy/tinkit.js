@@ -118,17 +118,18 @@
 
   /* ------------------------------- Эффекты ------------------------------- */
   /** Надпись-звукоподражание: выскакивает, поднимается и тает. */
-  function pop(a, x, y, key, fallback, col) {
-    const S = a.size, u = a.unit;
-    const text = LC.t ? LC.t(key) : fallback;
-    a.effect(950, (ctx, t) => {
+  function pop(a, x, y, key, fallback, col, o) {
+    o = o || {};
+    const S = a.size, u = a.unit, fs = o.size || 16;
+    const text = key && LC.t ? LC.t(key) : fallback;
+    a.effect(o.ms || 950, (ctx, t) => {
       const k = t < 0.18 ? a.ease.outBack(t / 0.18) : 1;
       ctx.save();
       ctx.globalAlpha = t > 0.65 ? 1 - (t - 0.65) / 0.35 : 1;
       ctx.translate(x, y - t * S * 0.22); ctx.rotate(-0.12); ctx.scale(k, k);
-      ctx.font = `900 ${Math.round(16 * u)}px "Trebuchet MS", "Arial Black", sans-serif`;
+      ctx.font = `900 ${Math.round(fs * u)}px "Trebuchet MS", "Arial Black", sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-      ctx.lineWidth = 4.5 * u; ctx.strokeStyle = '#1b1420'; ctx.strokeText(text, 0, 0);
+      ctx.lineWidth = 4.5 * u * fs / 16; ctx.strokeStyle = '#1b1420'; ctx.strokeText(text, 0, 0);
       ctx.fillStyle = col || '#ffe14a'; ctx.fillText(text, 0, 0);
       ctx.restore();
     }, 'over');
@@ -220,6 +221,10 @@
     Snd.define('stomp', (c, o, p, h) => { h.tone({ f0: 90, f1: 40, dur: 0.25, gain: 0.45 }); h.noise({ f0: 500, f1: 120, dur: 0.18, gain: 0.5 }); });
     Snd.define('bubble', (c, o, p, h) => { for (let i = 0; i < 6; i++) h.tone({ f0: 300 + Math.random() * 300, f1: 900 + Math.random() * 500, sweep: 0.05, dur: 0.06, gain: 0.06, delay: i * 0.07 + Math.random() * 0.03 }); });
     Snd.define('sizzle', (c, o, p, h) => { h.noise({ filter: 'highpass', f0: 3500, dur: 0.9, gain: 0.25, attack: 0.1 }); for (let i = 0; i < 6; i++) h.noise({ filter: 'bandpass', f0: 2500, dur: 0.03, gain: 0.2, q: 4, delay: Math.random() * 0.8 }); });
+    Snd.define('tick', (c, o, p, h) => { h.tone({ f0: 1046, dur: 0.11, gain: 0.09, type: 'square' }); h.noise({ filter: 'highpass', f0: 3000, dur: 0.02, gain: 0.15 }); });
+    Snd.define('fuse', (c, o, p, h) => { h.noise({ filter: 'highpass', f0: 2500, dur: 1.4, gain: 0.12, attack: 0.05 }); for (let i = 0; i < 10; i++) h.noise({ filter: 'bandpass', f0: 3000 + Math.random() * 2000, dur: 0.02, gain: 0.18, q: 5, delay: Math.random() * 1.3 }); });
+    Snd.define('whistle', (c, o, p, h) => { h.tone({ f0: 700, f1: 2300, sweep: 0.95, dur: 0.95, gain: 0.05, type: 'sine', attack: 0.05 }); });
+    Snd.define('crackle', (c, o, p, h) => { for (let i = 0; i < 14; i++) h.noise({ filter: 'highpass', f0: 2500 + Math.random() * 3000, dur: 0.025, gain: 0.3, delay: 0.25 + Math.random() * 0.9 }); });
     Snd.define('splat', (c, o, p, h) => { h.noise({ f0: 1400, f1: 200, sweep: 0.15, dur: 0.18, gain: 0.7 }); h.tone({ f0: 180, f1: 70, dur: 0.18, gain: 0.3, type: 'triangle' }); });
   }
 
