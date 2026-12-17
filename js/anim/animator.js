@@ -792,20 +792,8 @@
        */
       focus(pts, o) {
         if (!view.cinema) return;
-        o = o || {};
-        const m = Object.assign({ l: 0.9, r: 0.9, t: 1.5, b: 0.75 }, o.margin);
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-        for (const q of pts) {
-          if (!q) continue;
-          x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
-        }
-        if (x0 === Infinity) return;
-        x0 -= m.l * S; x1 += m.r * S; y0 -= m.t * S; y1 += m.b * S;
-        const bw = x1 - x0, bh = y1 - y0, size = view.size;
-        let z = Math.min(o.zoom || 1.6, size / bw, size / bh);
-        if (z < 1.12) z = 1;
-        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-        scene.focus = { x: cx, y: cy, z, box: [x0, y0, x1, y1], zmax: o.zoom || 1.6, dc: { x: cx, y: cy + S * 0.25, r: Math.max(S * 0.95, 0.27 * Math.hypot(bw, bh)) } };
+        const f = frameOf(view, pts, o);
+        if (f) scene.focus = f;
       },
       /** Вернуть камеру на всю доску. */
       unfocus() { scene.focus = null; },
@@ -1116,7 +1104,20 @@
     if (opts.fast) scene.speed = 3;
     if (opts.speed) scene.speed *= opts.speed;
     const animateCapture = opts.captures !== false;
-    if (victim && animateCapture) api.focus([from, victimAt, to]);
+    if (victim && animateCapture) {
+      api.focus([from, victimAt, to]);
+      // камера следит за боем: пока атакующий идёт к жертве, кадр сужается и наезд растёт;
+      // стрелок, который бьёт издалека, остаётся в кадре. Свой a.focus() в наборе заменяет это.
+      if (scene.focus) {
+        const n = view.size;
+        scene.focus.track = () => {
+          const p = attacker.visible
+            ? { x: clamp(attacker.x + attacker.ox, 0, n), y: clamp(attacker.y, 0, n) }
+            : to;
+          return frameOf(view, [p, victimAt, to]);
+        };
+      }
+    }
     try {
       let fn;
       if (victim && animateCapture) fn = LC.Sets.captureFor(set, type, victim.type);
@@ -1135,6 +1136,24 @@
       console.error('Ошибка в анимации набора «' + set.id + '»:', e);
     }
     view.finishScene(scene);
+  }
+
+  /** Кадр камеры, в который помещаются точки pts (o.margin — поля в клетках, o.zoom — наибольшее увеличение). */
+  function frameOf(view, pts, o) {
+    o = o || {};
+    const S = view.sq, m = Object.assign({ l: 0.9, r: 0.9, t: 1.5, b: 0.75 }, o.margin);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of pts) {
+      if (!q) continue;
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }
+    if (x0 === Infinity) return null;
+    x0 -= m.l * S; x1 += m.r * S; y0 -= m.t * S; y1 += m.b * S;
+    const bw = x1 - x0, bh = y1 - y0, size = view.size;
+    let z = Math.min(o.zoom || 1.6, size / bw, size / bh);
+    if (z < 1.12) z = 1;
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    return { x: cx, y: cy, z, box: [x0, y0, x1, y1], zmax: o.zoom || 1.6, dc: { x: cx, y: cy + S * 0.25, r: Math.max(S * 0.95, 0.27 * Math.hypot(bw, bh)) } };
   }
 
   function withTimeout(p, ms) {

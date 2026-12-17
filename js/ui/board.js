@@ -225,11 +225,12 @@
         g.restore();
       });
     }
+    // тёплое пятно от общего света (сверху-слева) и затенение к краям
     const L = g.createRadialGradient(px * 0.28, px * 0.2, 0, px * 0.28, px * 0.2, px * 0.95);
-    L.addColorStop(0, 'rgba(255,246,225,0.13)'); L.addColorStop(1, 'rgba(255,246,225,0)');
+    L.addColorStop(0, 'rgba(255,244,218,0.2)'); L.addColorStop(0.45, 'rgba(255,244,218,0.07)'); L.addColorStop(1, 'rgba(255,244,218,0)');
     g.fillStyle = L; g.fillRect(0, 0, px, px);
-    const V = g.createRadialGradient(px / 2, px / 2, px * 0.32, px / 2, px / 2, px * 0.78);
-    V.addColorStop(0, 'rgba(0,0,0,0)'); V.addColorStop(1, 'rgba(0,0,0,0.3)');
+    const V = g.createRadialGradient(px * 0.45, px * 0.42, px * 0.3, px / 2, px / 2, px * 0.8);
+    V.addColorStop(0, 'rgba(0,0,0,0)'); V.addColorStop(1, 'rgba(0,0,0,0.36)');
     g.fillStyle = V; g.fillRect(0, 0, px, px);
     // доска «утоплена» в рамку
     const e = px * 0.022;
@@ -246,6 +247,75 @@
   const TILT_CAM = { p: 0.5, c: 0.68 };  // во время боя камера опускается ниже
   const FRAME = 0.32;                    // ширина рамки вокруг доски, клетки
   const SLAB = 0.24;                     // толщина доски (видимый торец), клетки
+  const FIG = 1.25;                      // фигуры в объёме крупнее клетки: голова заходит на клетку позади
+
+  /* ---- Общий свет: сверху-слева и чуть спереди ---- */
+  // Тень фигуры ложится на доску вправо и назад: kx — наклон, sy — длина (доля высоты фигуры), alpha — плотность
+  const SHADOW = { flat: { kx: 0.95, sy: 0.3, alpha: 0.3 }, tilt: { kx: 0.85, sy: 0.5, alpha: 0.34 } };
+  const PIECE_FOOT = 0.4;                // опора фигуры ниже центра её картинки, доля клетки
+  // блеск доски (сила отражений фигур в объёмном виде) по текстуре; тема может задать свой: gloss
+  const GLOSS = { marble: 0.3, plain: 0.2, wood: 0.15, stone: 0.06 };
+
+  /** Мягкий чёрный силуэт картинки (уменьшен — при растягивании края размываются).
+   *  live — картинка меняется каждый кадр (кукла): силуэт перерисовывается. */
+  const silCache = new WeakMap();
+  function silhouette(img, live) {
+    let c = silCache.get(img);
+    if (c && !live) return c;
+    const w = Math.max(4, Math.round(img.width / 6)), h = Math.max(4, Math.round(img.height / 6));
+    if (!c) { c = document.createElement('canvas'); silCache.set(img, c); }
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.globalCompositeOperation = 'copy';
+    g.drawImage(img, 0, 0, w, h);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over';
+    return c;
+  }
+  /** Отражение для блестящей доски: картинка, которая гаснет от опоры вверх (переворачивается при рисовании).
+   *  ext — во сколько раз картинка больше клетки. */
+  const reflCache = new WeakMap();
+  function reflection(img, ext, live) {
+    let c = reflCache.get(img);
+    if (c && !live) return c;
+    const w = Math.max(4, Math.round(img.width / 2)), h = Math.max(4, Math.round(img.height / 2));
+    if (!c) { c = document.createElement('canvas'); reflCache.set(img, c); }
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const g = c.getContext('2d');
+    g.globalCompositeOperation = 'copy';
+    g.drawImage(img, 0, 0, w, h);
+    const yg = h * (0.5 + GROUND / ext), fade = h * 0.6 / ext;
+    const m = g.createLinearGradient(0, yg, 0, yg - fade);
+    m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+    g.globalCompositeOperation = 'destination-in';
+    g.fillStyle = m; g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'source-over';
+    return c;
+  }
+  /** Ореол яркого слоя (bloom): уменьшенные копии src кладутся поверх с режимом 'lighter'. */
+  let haloBufs = null;
+  function halo(ctx, src, w, h, dx, dy, dw, dh, power) {
+    if (!haloBufs) haloBufs = [0, 1].map(() => { const c = document.createElement('canvas'); return { c, g: c.getContext('2d') }; });
+    const [A, B] = haloBufs;
+    const w1 = Math.max(1, Math.ceil(w / 4)), h1 = Math.max(1, Math.ceil(h / 4));
+    const w2 = Math.max(1, Math.ceil(w1 / 3)), h2 = Math.max(1, Math.ceil(h1 / 3));
+    for (const [Q, qw, qh] of [[A, w1, h1], [B, w2, h2]]) {
+      if (Q.c.width < qw || Q.c.height < qh) { Q.c.width = Math.max(Q.c.width, qw); Q.c.height = Math.max(Q.c.height, qh); }
+      Q.g.setTransform(1, 0, 0, 1, 0, 0);
+      Q.g.globalCompositeOperation = 'copy';
+      Q.g.imageSmoothingQuality = 'high';
+    }
+    A.g.drawImage(src, 0, 0, w, h, 0, 0, w1, h1);
+    B.g.drawImage(A.c, 0, 0, w1, h1, 0, 0, w2, h2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.imageSmoothingQuality = 'high';
+    ctx.globalAlpha = 0.85 * (power || 1); ctx.drawImage(A.c, 0, 0, w1, h1, dx, dy, dw, dh);
+    ctx.globalAlpha = 0.75 * (power || 1); ctx.drawImage(B.c, 0, 0, w2, h2, dx, dy, dw, dh);
+    ctx.restore();
+  }
 
   const HL = {
     last: 'rgba(255, 208, 60, 0.36)', sel: 'rgba(255, 208, 60, 0.62)', dot: 'rgba(10, 10, 10, 0.24)',
@@ -268,6 +338,8 @@
       this.fallen = -1;
       this.scenes = [];
       this.cinema = true;        // режиссура боя: камера, затемнение, стоп-кадры
+      // свет и эффекты: тени фигур, отражения в блестящей доске (2.5D), ореол ярких частиц, дымка вдали (2.5D)
+      this.fx = { shadows: true, reflections: true, bloom: true, haze: true };
       this.cam = { x: 0, y: 0, z: 1, dim: 0, dx: 0, dy: 0, dr: 0, tilt: 0 };
       this.tilt = false;         // объёмный вид (2.5D)
       this._T0 = null;
@@ -322,8 +394,13 @@
       this.requestRender();
     }
 
-    /** Во сколько раз картинки фигур подробнее клетки: при наезде камеры нужно больше точек. */
-    get res() { return this.cam.z > 1.02 ? 1.6 : 1; }
+    /** Во сколько раз картинки фигур подробнее клетки: при наезде камеры нужно больше точек,
+     *  в объёме ближние фигуры тоже крупнее клетки. */
+    get res() {
+      let r = this.cam.z > 1.02 ? 1.6 : 1;
+      if (this.tilt && this._T0) r *= Math.max(1, Math.round(this._T0.G * FIG * 8) / 8);
+      return r;
+    }
     pieceImage(type, color) {
       return LC.Sets.image(LC.Sets.current(), color, type, Math.round(this.sq * this.dpr * this.res));
     }
@@ -374,9 +451,20 @@
       if (!this.cinema) return null;
       for (let i = this.scenes.length - 1; i >= 0; i--) {
         const sc = this.scenes[i];
-        if (!sc.finished && sc.focus) return sc.focus;
+        // кадр, который следит за боем, пересчитывается каждый кадр
+        if (!sc.finished && sc.focus) return (sc.focus.track && sc.focus.track()) || sc.focus;
       }
       return null;
+    }
+    /** Холст размером с экран для ярких частиц (ореол в плоском виде). */
+    _glowLayer() {
+      let G = this._glow;
+      if (!G) { const c = document.createElement('canvas'); G = this._glow = { c, g: c.getContext('2d') }; }
+      if (G.c.width !== this.canvas.width || G.c.height !== this.canvas.height) { G.c.width = this.canvas.width; G.c.height = this.canvas.height; }
+      G.g.setTransform(1, 0, 0, 1, 0, 0);
+      G.g.globalAlpha = 1; G.g.globalCompositeOperation = 'source-over';
+      G.g.clearRect(0, 0, G.c.width, G.c.height);
+      return G;
     }
     /** Плавно ведёт камеру к цели; true — камера в покое на всей доске. */
     _camStep(dt) {
@@ -463,7 +551,7 @@
       this._T = { p: TILT.p, c: TILT.c, G: 1, Xc: 0, Yn: 0, n };
       const near = n + F;
       const w = (n + 2 * F) / this._q(near);
-      const yb = this.proj(0, near).y + S * SLAB * this.bscale(near) + S * 0.12;
+      const yb = this.proj(0, near).y + S * SLAB * this._fs(near) + S * 0.12;
       const g = S * (0.5 + GROUND);
       const yt = Math.min(this.proj(0, -F).y, this.proj(0, g).y - S * 1.02 * this.bscale(g));
       const span = yb - yt;
@@ -485,8 +573,10 @@
       const T = this._T, q = this._q(y);
       return { x: T.Xc + T.G * (x - T.n / 2) / q, y: T.Yn - T.G * T.c * T.n * (1 - 1 / q) / T.p };
     }
-    /** Масштаб фигуры, стоящей на строке y. */
-    bscale(y) { return this._T.G / this._q(y); }
+    /** Масштаб пола на строке y: точек экрана на единицу доски (без камеры). */
+    _fs(y) { return this._T.G / this._q(y); }
+    /** Масштаб фигуры, стоящей на строке y: в объёме фигуры в FIG раз крупнее клетки. */
+    bscale(y) { return this._fs(y) * FIG; }
     unprojY(Y) {
       const T = this._T;
       const iq = Math.max(0.03, 1 - (T.Yn - Y) * T.p / (T.G * T.c * T.n));
@@ -605,7 +695,7 @@
     _slab(ctx, th) {
       const S = this.sq, n = this.size, F = S * FRAME, tc = this._tc;
       const a = this.proj(-F, -F), b = this.proj(n + F, -F), c = this.proj(n + F, n + F), d = this.proj(-F, n + F);
-      const T = S * SLAB * this.bscale(n + F);
+      const T = S * SLAB * this._fs(n + F);
       ctx.save();
       ctx.shadowColor = 'rgba(0,0,0,0.6)';
       ctx.shadowBlur = S * 0.45 * this.dpr * tc.z;
@@ -642,8 +732,8 @@
       }
       return this._bg;
     }
-    /** Пол: клетки, подсветка, координаты, следы, возможные ходы, эффекты под фигурами. */
-    _floor(ctx, th, px, tilt) {
+    /** Пол: клетки, подсветка, координаты, следы, возможные ходы, тени фигур (items), эффекты под фигурами. */
+    _floor(ctx, th, px, tilt, items) {
       const S = this.sq, size = this.size;
       ctx.drawImage(this._bgImage(th, px), 0, 0, size, size);
 
@@ -708,7 +798,79 @@
         }
       }
 
+      if (items) this._shadows(ctx, items, tilt);
       for (const sc of this.scenes) sc.drawEffects(ctx, 'under', tilt ? null : undefined);
+    }
+    /** Что нужно, чтобы нарисовать тень или отражение элемента списка _items: картинка, опора, масштаб.
+     *  null — у элемента их нет (лежит, повёрнут, рисует себя сам, невидим). */
+    _look(it, tilt) {
+      const S = this.sq;
+      if (!it.s) {
+        if (it.sq === this.fallen) return null;
+        const info = LC.pieceInfo(it.p), c = this.center(it.sq);
+        return { img: this.pieceImage(info.type, info.color), x: c.x, y: c.y, kx: 1, ky: 1, ext: 1, live: false, alpha: 1, z: 0 };
+      }
+      const s = it.s;
+      if (!s.visible || s.alpha < 0.05 || s.shadow === false || s.draw || s.clip || Math.abs(s.rot) > 0.35) return null;
+      const img = it.sc.spriteImage(s);
+      if (!img) return null;
+      const ky = s.sy * s.scale;
+      // центр картинки спрайта без подъёма z (тень лежит на полу); в объёме ox/oy — сдвиг над опорой
+      const y = tilt ? s.y : s.y + s.oy + s.pivotY * S * s.scale * (1 - s.sy);
+      return { img, x: s.x + s.ox, y, kx: s.sx * s.scale, ky, ext: 1 + 2 * (s.pad || 0), live: !!s.puppet && !s.image, alpha: s.alpha, z: s.z - (tilt ? s.oy : 0) };
+    }
+    /** Отражения фигур в блестящей доске (объёмный вид): перевёрнутая картинка под опорой, гаснет вниз. */
+    _reflections(ctx, items, th, bill) {
+      const gloss = th.gloss !== undefined ? th.gloss : (GLOSS[th.texture] || 0);
+      if (!this.fx.reflections || gloss < 0.03) return;
+      const S = this.sq, n = this.size;
+      ctx.save();
+      // только на клетках доски
+      const a = this.proj(0, 0), b = this.proj(n, 0), c = this.proj(n, n), d = this.proj(0, n);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath();
+      ctx.clip();
+      for (const it of items) {
+        const L = this._look(it, true);
+        if (!L) continue;
+        const s = it.s, gx = s ? s.x + s.ox : L.x, gy = (s ? s.y : L.y) + GROUND * S;
+        const E = S * L.ext;
+        ctx.save();
+        ctx.globalAlpha = gloss * Math.min(1, L.alpha);
+        bill(gx, gy);
+        ctx.translate(0, 2 * gy); ctx.scale(1, -1);   // зеркало относительно пола
+        if (s) {
+          // как drawSprite: подъём, поворот, масштаб
+          const py = s.pivotY * S * s.scale;
+          ctx.translate(s.x + s.ox, s.y - s.z + s.oy + py);
+          if (s.rot) ctx.rotate(s.rot);
+          ctx.scale(s.sx * s.scale, s.sy * s.scale);
+          ctx.translate(0, -s.pivotY * S);
+          ctx.drawImage(reflection(L.img, L.ext, L.live), -E / 2, -E / 2, E, E);
+        } else {
+          ctx.drawImage(reflection(L.img, 1, false), L.x - S / 2, L.y - S / 2, S, S);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    /** Тени фигур и спрайтов от общего света: лежат на полу вправо-назад (над клетками, под фигурами). */
+    _shadows(ctx, items, tilt) {
+      if (!this.fx.shadows) return;
+      const S = this.sq, P = tilt ? SHADOW.tilt : SHADOW.flat, foot = (tilt ? GROUND : PIECE_FOOT) * S, big = tilt ? FIG : 1;
+      for (const it of items) {
+        const L = this._look(it, tilt);
+        if (!L) continue;
+        const al = P.alpha * Math.min(1, L.alpha) * Math.max(0, 1 - Math.max(0, L.z) / (S * 1.6));
+        if (al < 0.01) continue;
+        const sil = silhouette(L.img, L.live), E = S * L.ext;
+        ctx.save();
+        ctx.globalAlpha = al;
+        ctx.translate(L.x, L.y + foot * L.ky);
+        ctx.transform(1, 0, -P.kx, P.sy, 0, 0);
+        ctx.scale(big * L.kx, big * L.ky);
+        ctx.drawImage(sil, -E / 2, -E / 2 - foot, E, E);
+        ctx.restore();
+      }
     }
     /** Фигуры и спрайты анимаций — одним списком сверху вниз: ближняя к зрителю перекрывает дальнюю. */
     _items() {
@@ -779,10 +941,11 @@
       } else this._vt = null;
       this._tc = null;
 
-      // клетки (текстура, свет и тени — один раз в кэш)
-      this._floor(ctx, th, Math.round(size * this.dpr), false);
+      // клетки (текстура, свет и тени — один раз в кэш), тени фигур
+      const items = this._items();
+      this._floor(ctx, th, Math.round(size * this.dpr), false, items);
 
-      for (const it of this._items()) {
+      for (const it of items) {
         if (it.s) it.sc.drawSprite(ctx, it.s);
         else this._drawPiece(ctx, it);
       }
@@ -794,7 +957,20 @@
       }
       for (const sc of this.scenes) sc.drawFrags(ctx);
       for (const sc of this.scenes) sc.drawEffects(ctx, 'over');
-      for (const sc of this.scenes) sc.drawParticles(ctx);
+      // яркие частицы — на отдельный слой, чтобы вокруг них был ореол
+      const glow = this.fx.bloom && this.scenes.some(sc => sc.particles.some(p => p.blend === 'lighter'));
+      for (const sc of this.scenes) sc.drawParticles(ctx, glow ? p => p.blend !== 'lighter' : null);
+      if (glow) {
+        const G = this._glowLayer();
+        G.g.setTransform(ctx.getTransform());
+        for (const sc of this.scenes) sc.drawParticles(G.g, p => p.blend === 'lighter');
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(G.c, 0, 0);
+        halo(ctx, G.c, G.c.width, G.c.height, 0, 0, G.c.width, G.c.height);
+        ctx.restore();
+      }
 
       // стрелки
       for (const a of this.arrows) this._arrow(ctx, a.from, a.to, a.color || th.arrow);
@@ -828,12 +1004,13 @@
       base();
       this._slab(ctx, th);
 
-      // пол
+      // пол (с тенями фигур)
+      const items = this._items();
       const V = this._visible();
       if (V) {
         const FL = this._flat('floor', V);
         this._frameFlat(FL.g, th);
-        this._floor(FL.g, th, Math.round(n * dpr * (V.r > dpr * 1.3 ? 2 : 1)), true);
+        this._floor(FL.g, th, Math.round(n * dpr * (V.r > dpr * 1.3 ? 2 : 1)), true, items);
         this._warp(ctx, FL);
       }
 
@@ -843,8 +1020,9 @@
         const p = this.proj(gx, gy), K = this.bscale(gy);
         ctx.translate(p.x, p.y); ctx.scale(K, K); ctx.translate(-gx, -gy);
       };
+      this._reflections(ctx, items, th, bill);
       const drawn = new Set();
-      for (const it of this._items()) {
+      for (const it of items) {
         ctx.save();
         if (it.s) {
           const s = it.s, g = this._ground(s);
@@ -872,12 +1050,22 @@
       }
       // затемнение вокруг места боя
       if (cam.dim > 0.01) {
-        const p = this.proj(cam.dx, cam.dy), K = this.bscale(cam.dy);
+        const p = this.proj(cam.dx, cam.dy), K = this._fs(cam.dy);
         ctx.save();
         ctx.translate(p.x, p.y); ctx.scale(1, this._T.c);
         const r0 = cam.dr * K, g = ctx.createRadialGradient(0, 0, r0, 0, 0, r0 + S * 1.7 * K);
         g.addColorStop(0, 'rgba(6,5,10,0)'); g.addColorStop(1, `rgba(6,5,10,${(0.58 * cam.dim).toFixed(3)})`);
         ctx.fillStyle = g; ctx.fillRect(-n * 3, -n * 3, n * 6, n * 6);
+        ctx.restore();
+      }
+      // дымка вдали: дальний край доски и фигуры на нём темнее — так видна глубина
+      if (this.fx.haze) {
+        const top = this.proj(0, -S * FRAME).y, mid = this.proj(0, n * 0.55).y;
+        const g = ctx.createLinearGradient(0, top - S * 0.8, 0, mid);
+        g.addColorStop(0, 'rgba(14,16,26,0.34)'); g.addColorStop(1, 'rgba(14,16,26,0)');
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-atop';
+        ctx.fillStyle = g; ctx.fillRect(-n, top - S * 4, n * 3, mid - top + S * 4);
         ctx.restore();
       }
 
@@ -887,8 +1075,16 @@
         for (const sc of this.scenes) sc.drawFrags(N.g, f => !f.bb);
         for (const sc of this.scenes) sc.drawEffects(N.g, 'over', null);
         for (const sc of this.scenes) sc.drawParticles(N.g, p => !p.bb && p.blend !== 'lighter');
-        for (const sc of this.scenes) sc.drawParticles(A.g, p => !p.bb && p.blend === 'lighter');
+        const isBright = p => !p.bb && p.blend === 'lighter';
+        const bright = this.scenes.some(sc => sc.particles.some(isBright));
+        for (const sc of this.scenes) sc.drawParticles(A.g, isBright);
         for (const a of this.arrows) this._arrow(N.g, a.from, a.to, a.color || th.arrow);
+        // ореол ярких частиц — прямо на плоском слое, до переноса в перспективу
+        if (bright && this.fx.bloom) {
+          A.g.save(); A.g.setTransform(1, 0, 0, 1, 0, 0);
+          halo(A.g, A.c, A.w, A.h, 0, 0, A.w, A.h);
+          A.g.restore();
+        }
         this._warp(ctx, N);
         this._warp(ctx, A, 'lighter');
         // осколки и частицы с опорой — в объёме, вместе со спрайтом, из которого вылетели
