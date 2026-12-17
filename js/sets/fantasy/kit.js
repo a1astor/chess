@@ -159,7 +159,9 @@
     metal: [[0, 0.62], [0.2, 0.34], [0.43, 0.04], [0.5, -0.34], [0.6, -0.06], [0.84, -0.24], [1, -0.52]],
     mail: [[0, 0.3], [0.5, -0.1], [1, -0.48]],
     stone: [[0, 0.22], [0.5, 0], [1, -0.38]],
-    leaves: [[0, 0.3], [0.5, 0], [1, -0.42]]
+    leaves: [[0, 0.3], [0.5, 0], [1, -0.42]],
+    tin: [[0, 0.42], [0.3, 0.12], [0.55, -0.04], [1, -0.46]],
+    tinworn: [[0, 0.34], [0.3, 0.08], [0.55, -0.05], [1, -0.46]]
   };
   // Кромки: свет со стороны света, тень и рефлекс по дальнему краю.
   const EDGE = {
@@ -173,7 +175,9 @@
     metal: { rim: 'rgba(214,234,255,0.6)', light: 'rgba(255,255,255,0.5)', dark: 'rgba(5,8,16,0.34)' },
     mail: { rim: 'rgba(214,234,255,0.4)' },
     stone: { rim: 'rgba(255,240,220,0.16)' },
-    leaves: { rim: 'rgba(230,255,200,0.22)' }
+    leaves: { rim: 'rgba(230,255,200,0.22)' },
+    tin: { rim: 'rgba(255,255,255,0.42)', light: 'rgba(255,255,255,0.34)', dark: 'rgba(8,10,20,0.3)' },
+    tinworn: { rim: 'rgba(255,250,235,0.3)', light: 'rgba(255,250,235,0.26)', dark: 'rgba(20,10,4,0.32)' }
   };
   function ramp(c, col, b, u, kind) {
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
@@ -360,6 +364,57 @@
         }
         c.stroke();
       }
+    },
+    /** Крашеная жесть под лаком: вытянутый блик вдоль светлого края и яркая точка. */
+    tin(c, b, u, col, build, worn) {
+      const w = b[2] - b[0], h = b[3] - b[1], m = Math.min(w, h);
+      if (m < 0.012) return;
+      const g0 = worn ? 0.6 : 1;
+      const cx = (b[0] + b[2]) / 2 - u[0] * w * 0.24, cy = (b[1] + b[3]) / 2 - u[1] * h * 0.24;
+      c.save();
+      c.translate(cx, cy); c.rotate(w > h ? -0.08 : -0.5);
+      const rx = Math.max(w, h) * 0.34, ry = m * 0.13;
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+      g.addColorStop(0, `rgba(255,255,255,${0.62 * g0})`); g.addColorStop(0.55, `rgba(255,255,255,${0.2 * g0})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.scale(1, ry / rx); c.fillStyle = g;
+      c.beginPath(); c.arc(0, 0, rx, 0, PI * 2); c.fill();
+      c.restore();
+      const k = vis(c, 45, 90);
+      if (k) {
+        const px = cx - u[0] * w * 0.08, py = cy - u[1] * h * 0.12;
+        c.fillStyle = `rgba(255,255,255,${0.85 * k * g0})`;
+        c.beginPath(); c.arc(px, py, m * 0.05, 0, PI * 2); c.fill();
+      }
+    },
+    /** Жесть с облупленной краской: блик слабее, сколы до металла и пятна ржавчины. */
+    tinworn(c, b, u, col, build) {
+      TEX.tin(c, b, u, col, build, true);
+      const w = b[2] - b[0], h = b[3] - b[1], m = Math.min(w, h);
+      const k = vis(c, 40, 80);
+      if (!k || m < 0.03) return;
+      const R = rng(seedOf(b) + 7);
+      const n = Math.min(6, Math.max(1, Math.round(w * h / 0.004)));
+      const blob = (x, y, r, irr) => {
+        const v = 7;
+        c.beginPath();
+        for (let i = 0; i < v; i++) {
+          const an = i / v * PI * 2, rr = r * (1 - irr + R() * irr);
+          i ? c.lineTo(x + Math.cos(an) * rr, y + Math.sin(an) * rr * 0.75) : c.moveTo(x + Math.cos(an) * rr, y + Math.sin(an) * rr * 0.75);
+        }
+        c.closePath();
+      };
+      for (let i = 0; i < n; i++) {
+        const x = b[0] + w * (0.12 + R() * 0.76), y = b[1] + h * (0.15 + R() * 0.75), r = m * (0.05 + R() * 0.07);
+        // ржавый ореол, затем скол до светлой жести с тёмной кромкой краски
+        c.globalAlpha = 0.45 * k; c.fillStyle = '#8a4a22'; blob(x + r * 0.15, y + r * 0.25, r * 1.35, 0.5); c.fill();
+        c.globalAlpha = k; c.fillStyle = '#c9cdd2'; blob(x, y, r, 0.55); c.fill();
+        c.strokeStyle = 'rgba(25,12,6,0.55)'; c.lineWidth = Math.max(0.002, r * 0.12); c.stroke();
+        c.fillStyle = 'rgba(255,255,255,0.7)'; c.beginPath(); c.arc(x - r * 0.3, y - r * 0.25, r * 0.22, 0, PI * 2); c.fill();
+      }
+      // мелкая ржавая сыпь у нижнего края
+      c.globalAlpha = 0.5 * k; c.fillStyle = '#7a3c1a';
+      for (let i = 0; i < n * 3; i++) { c.beginPath(); c.arc(b[0] + w * R(), b[3] - h * R() * R() * 0.35, m * (0.008 + R() * 0.012), 0, PI * 2); c.fill(); }
+      c.globalAlpha = 1;
     },
     leaves(c, b, u, col) {
       const w = b[2] - b[0], h = b[3] - b[1], k = vis(c, 40, 80);
@@ -842,11 +897,13 @@
    *    gait: 'walk' | 'gallop' | 'glide' | 'heavy' | 'float', // походка (по умолчанию — по костям)
    *    stride: 0.3,     // длина шага в клетках
    *    jiggle: { roof: 1 }, // кости, которые пружинят от движения (крыша, волосы, крона)
-   *    scatter: true       // сбитый с ног — рассыпается на части (скелет)
+   *    scatter: true,      // сбитый с ног — рассыпается на части (скелет)
+   *    spin: { key: 'flip', wheel: 'roll', dish: 'turn' } // вращаются на ходу: ключ завода, колёса, антенна-тарелка
    *  }
    *  Стандартные кости: body (корпус, от бёдер), head, armF/handF (рука с оружием, слева),
    *  armB/handB (вторая рука), legF/legB; у всадников mount (зверь), mhead (его голова), m1…m4 (его ноги).
    *  Слои с именами 'weapon' и 'shield' выпадают из рук, когда жертву сбивают с ног.
+   *  Подставка — слой 'stand' (его можно спрятать: pp.hide('stand'), если юнит улетает без неё).
    */
   const PAD = 0.5;      // запас кадра вокруг клетки (доля клетки с каждой стороны)
   const EXT = 1 + 2 * PAD;
@@ -935,7 +992,7 @@
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, P, P);
     const layers = [];
-    let cur = { bone: 'root', name: null };
+    let cur = { bone: 'root', name: 'stand' }; // подставка и всё до первой метки — слой 'stand'
     const flush = () => {
       const L = cropLayer(c, P);
       if (L) layers.push(Object.assign(L, cur));
@@ -1251,6 +1308,15 @@
         for (const n in MLEGS) B(n).r += 0.8 * Math.sin(ft * 1.2 + i++ * 1.9) * k;
       }
       for (const n in this.jig) B(n).r += this.jig[n].x;
+      // вращение: 'roll' — колесо катится, 'flip' — ключ завода крутится (виден сбоку),
+      // 'turn' — деталь медленно поворачивается вокруг вертикальной оси (антенна-тарелка)
+      const SP = this.def.spin;
+      if (SP) for (const n in SP) {
+        if (!A[n]) continue;
+        if (SP[n] === 'roll') B(n).r -= ph * 1.1;
+        else if (SP[n] === 'turn') B(n).sx *= Math.cos(ph * 0.5 + t / 900);
+        else B(n).sy *= Math.cos(ph * 0.8);
+      }
     }
   }
 

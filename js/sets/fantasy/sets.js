@@ -24,4 +24,14 @@
       boardTheme: { light: '#b7c2ae', dark: '#6b7b66', frame: '#1c231e', coordLight: '#6b7b66', coordDark: '#dfe6d8', texture: 'stone' }
     });
   }
+
+  if (F.factions.tinpatrol && F.factions.tinmars) {
+    F.makeSet({
+      id: 'tin-toys',
+      name: 'Заводные жестянки',
+      white: 'tinpatrol',
+      black: 'tinmars',
+      boardTheme: { light: '#ede3cb', dark: '#5f93a3', frame: '#262b36', coordLight: '#5f93a3', coordDark: '#f3ead6', texture: 'plain' }
+    });
+  }
 })(typeof window !== 'undefined' ? window : globalThis);
