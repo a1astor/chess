@@ -6,7 +6,8 @@
  *    Слон   — лучемётчик: кольца из лучемёта уменьшают жертву до крошки
  *    Ладья  — жестяной танк: стреляет пробкой на верёвочке
  *    Ферзь  — робот-ракета: взлетает и пикирует на жертву — «Бабах!»
- *    Король — робот-командир: радар, лучи из глаз — жертва разваливается на винтики
+ *    Король — робот-командир с сигарой: радар, лучи из глаз — жертва разваливается
+ *             на винтики, а он пускает колечко дыма
  * ========================================================================== */
 (function (root) {
   'use strict';
@@ -14,8 +15,8 @@
   const { sh, paint, stroke, glow, PI, OUT, at, part: P } = K;
   const { SILVER, SEAM, BLUE, RED, YEL, LAMP, GOLD, DARK, CREAM, GLASS, ROD } = T.C;
   const { drawCoil, star, windKey, bellows, claw, antenna, wheel, band, pop, screws, faceDown, springBurst } = T;
-  const CORK = '#c8955a';
-  K.mat(CORK, 'wood');
+  const CORK = '#c8955a', TOBAC = '#8a5530', ASH = '#b9b3a9', LID = '#a9b2be';
+  K.mat(CORK, 'wood'); K.mat(TOBAC, 'leather');
 
   /* ------------------------------ Детали ------------------------------ */
   /** Круглый глаз-лампа с бликом; зрачок смотрит вперёд (влево). */
@@ -347,7 +348,62 @@
     c.globalCompositeOperation = 'source-over';
   }
 
-  // Король — робот-командир
+  /** Тяжёлое веко на глазу-лампе: самодовольный прищур. e — край века от центра (доли r), tilt — наклон края. */
+  function lid(c, x, y, r, e, tilt) {
+    const y0 = y - r * e;
+    c.save();
+    c.beginPath(); sh.circle(c, x, y, r - 0.004); c.clip();
+    c.fillStyle = LID;
+    c.beginPath(); sh.poly(c, [x - r, y - r, x + r, y - r, x + r, y0 + tilt * r, x - r, y0 - tilt * r]); c.fill();
+    stroke(c, 'rgba(255,255,255,0.55)', 0.005, q => sh.line(q, [x - r * 0.6, y - r * 0.72, x + r * 0.3, y - r * 0.8]));
+    stroke(c, OUT, 0.01, q => sh.line(q, [x - r, y0 - tilt * r, x + r, y0 + tilt * r]));
+    c.restore();
+  }
+  /** Сигара в углу рта: (x, y) — где она зажата, ang задирает кончик вверх. */
+  function cigar(c, x, y, ang) {
+    const L = CIGAR_L, r = 0.017;
+    c.save(); c.translate(x, y); c.rotate(ang);
+    paint(c, TOBAC, q => sh.rrect(q, -L, -r, 0.004, r, r * 0.8), { lw: 0.01 });
+    stroke(c, 'rgba(50,24,8,0.45)', 0.004, q => { for (const t of [0.42, 0.62, 0.82]) sh.line(q, [-L * t + 0.01, -r * 0.8, -L * t - 0.008, r * 0.8]); });
+    stroke(c, 'rgba(255,220,170,0.35)', 0.005, q => sh.line(q, [-L + 0.03, -r * 0.45, -0.04, -r * 0.45]));
+    // золотое колечко с красной полоской
+    paint(c, GOLD, q => sh.rect(q, -0.046, -r * 1.08, -0.026, r * 1.08), { lw: 0.008 });
+    c.fillStyle = RED; c.fillRect(-0.04, -r * 0.45, 0.008, r * 0.9);
+    // пепел и тлеющий край
+    paint(c, ASH, q => sh.rrect(q, -L - 0.004, -r * 0.94, -L + 0.016, r * 0.94, r * 0.6), { lw: 0.009, tex: false });
+    c.fillStyle = '#ff8a2a'; c.fillRect(-L + 0.014, -r * 0.86, 0.006, r * 1.72);
+    c.globalCompositeOperation = 'lighter';
+    glow(c, -L + 0.012, 0, 0.032, '#ff7a2a', 0.75);
+    c.globalCompositeOperation = 'source-over';
+    c.restore();
+  }
+  /** Струйка дыма вверх от точки. */
+  function smokeWisp(c, x, y) {
+    const w = q => { q.moveTo(x, y - 0.008); q.bezierCurveTo(x - 0.04, y - 0.05, x + 0.022, y - 0.08, x - 0.012, y - 0.118); q.bezierCurveTo(x - 0.04, y - 0.146, x - 0.004, y - 0.17, x - 0.026, y - 0.192); };
+    stroke(c, 'rgba(225,228,236,0.28)', 0.024, w);
+    stroke(c, 'rgba(245,246,250,0.62)', 0.009, w);
+  }
+  /** Колечко дыма от сигары: плывёт вверх, растёт и тает. */
+  function smokeRing(a, s) {
+    const S = a.size, u = a.unit;
+    const p = K.world(a, s, CIGAR_TIP[0], CIGAR_TIP[1], 'head');
+    a.smoke(p.x, p.y, { count: 3, size: 4, speed: 18, life: 700, colors: ['rgba(236,238,244,0.5)'] });
+    let t = 0;
+    const off = a.layer(ctx => {
+      if (t <= 0.001) return;
+      const k = a.lerp(0.6, 1.8, t), x = p.x + Math.sin(t * 5) * S * 0.04, y = p.y - S * 0.06 - t * S * 0.5;
+      ctx.globalAlpha = 0.95 * Math.sin(PI * t);
+      ctx.beginPath(); ctx.ellipse(x, y, S * 0.08 * k, S * 0.034 * k, 0, 0, PI * 2);
+      ctx.strokeStyle = 'rgba(120,128,140,0.5)'; ctx.lineWidth = 6 * u * (1.2 - t * 0.6); ctx.stroke();
+      ctx.strokeStyle = '#f2f4f8'; ctx.lineWidth = 3.6 * u * (1.2 - t * 0.6); ctx.stroke();
+    });
+    return a.tween(1000, e => { t = e; }, 'outQuad').then(off);
+  }
+  // где зажата сигара (x, y, наклон), её длина и кончик — для дыма в анимации
+  const CIGAR_AT = [-0.05, -0.127, 0.42], CIGAR_L = 0.13;
+  const CIGAR_TIP = [CIGAR_AT[0] - (CIGAR_L + 0.004) * Math.cos(CIGAR_AT[2]), CIGAR_AT[1] - (CIGAR_L + 0.004) * Math.sin(CIGAR_AT[2])];
+
+  // Король — робот-командир: прищур, кривая ухмылка, сигара и корона
   function commander(c, o) {
     at('legF'); boxLeg(c, -0.105, -0.032, 0.19, 0.03);
     at('legB'); boxLeg(c, 0.032, 0.105, 0.19, 0.03);
@@ -383,7 +439,14 @@
     K.hem(c, hd, SEAM, 0.008);
     paint(c, GLASS, q => sh.rrect(q, -0.086, -0.235, 0.086, -0.16, 0.026), { lw: 0.012 });
     for (const x of [-0.04, 0.04]) eye(c, x, -0.198, 0.025);
-    grille(c, -0.056, -0.146, 0.056, -0.11);
+    lid(c, -0.04, -0.198, 0.025, 0.05, 0.12);
+    lid(c, 0.04, -0.198, 0.025, 0.22, -0.08);
+    // ухмылка: рот перекошен, угол с сигарой задран
+    c.save(); c.translate(0, -0.128); c.rotate(0.12);
+    grille(c, -0.056, -0.018, 0.056, 0.018);
+    c.restore();
+    cigar(c, CIGAR_AT[0], CIGAR_AT[1], CIGAR_AT[2]);
+    smokeWisp(c, CIGAR_TIP[0], CIGAR_TIP[1]);
     // корона с крестом, как у шахматного короля
     P.kingCrown(c, GOLD, 0, -0.262, 0.092, 0.075, { cap: BLUE, capMat: 'tin', gem: RED, gem2: LAMP, cross: 0.12, crossGem: RED });
     at('dish');
@@ -911,10 +974,12 @@
     } else {
       await a.shatter(v, { grid: 4, force: 260 });
     }
-    // отдаёт честь
+    // отдаёт честь и пускает колечко дыма
+    const puff = smokeRing(a, s);
     await K.pose(a, s, { armF: { r: 2.5 }, handF: { r: -0.6 }, head: { r: 0.05 }, body: { r: 0 } }, 220, 'outBack');
     await a.wait(260);
     K.pose(a, s, { armF: { r: 0 }, handF: { r: 0 }, head: { r: 0 } }, 280, 'inOutQuad');
+    await puff;
     await K.finish(a);
   }
 
