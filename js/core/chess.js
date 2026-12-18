@@ -280,6 +280,16 @@
       return out;
     }
 
+    /** Ходы фигуры на клетке sq, даже если сейчас очередь соперника: тогда ход как будто передан ей
+     *  (взятие на проходе остаётся только у той стороны, чья очередь). */
+    movesOf(sq) {
+      const p = this.board[sq];
+      if (!p) return [];
+      let pos = this;
+      if (!(p & this.turn)) { pos = this.clone(); pos.turn ^= 24; pos.ep = -1; }
+      return pos.legalMoves().filter(m => m.from === sq);
+    }
+
     hasLegalMove() {
       const ps = this.genMoves([], false), ki = this.turn === WHITE ? 0 : 1;
       for (let i = 0; i < ps.length; i++) {
@@ -454,7 +464,66 @@
   const REASONS = {
     checkmate: 'мат', stalemate: 'пат', material: 'недостаточно материала',
     fifty: 'правило 50 ходов', repetition: 'троекратное повторение',
-    resign: 'сдача', agreement: 'ничья по соглашению', timeout: 'время'
+    resign: 'сдача', agreement: 'ничья по соглашению', timeout: 'время',
+    timeoutMaterial: 'время истекло, но у соперника не хватает фигур для мата'
+  };
+
+  /* ---------------------------------------------------------------------- */
+  /*  Ходы заранее (премувы): пока ходит соперник, ход назначается по        */
+  /*  геометрии фигуры, а проверяется на законность, когда наступит очередь. */
+  /* ---------------------------------------------------------------------- */
+  const Premove = {
+    /** Клетки, куда фигуре на sq можно назначить ход заранее. До премува соперник сделает один ход,
+     *  поэтому свои фигуры не уйдут с дороги (луч на них останавливается, но саму клетку можно занять —
+     *  если соперник возьмёт там фигуру, её отыграют), а чужие могут уйти (луч идёт сквозь них).
+     *  castling — права на рокировку в настоящей позиции. */
+    targets(board, sq, castling) {
+      const p = board[sq];
+      if (!p) return [];
+      const t = p & 7, us = p & 24, out = [];
+      const own = s => board[s] && (board[s] & us);
+      const add = s => { if (!(s & 0x88)) out.push(s); };
+      if (t === PAWN) {
+        const dir = us === WHITE ? 16 : -16, start = us === WHITE ? 1 : 6;
+        const one = sq + dir;
+        if (!(one & 0x88) && !own(one)) {
+          out.push(one);
+          if ((sq >> 4) === start && !own(one + dir)) out.push(one + dir);
+        }
+        add(one - 1); add(one + 1);
+      } else if (t === KNIGHT || t === KING) {
+        for (const o of t === KNIGHT ? N_OFF : K_OFF) add(sq + o);
+        const base = us === WHITE ? 0 : 112;
+        if (t === KING && sq === base + 4) {
+          const free = (a, b) => { for (let s = a; s <= b; s++) if (own(s)) return false; return true; };
+          if ((castling & (us === WHITE ? 1 : 4)) && board[base + 7] === (us | ROOK) && free(base + 5, base + 6)) out.push(base + 6);
+          if ((castling & (us === WHITE ? 2 : 8)) && board[base] === (us | ROOK) && free(base + 1, base + 3)) out.push(base + 2);
+        }
+      } else {
+        for (const d of t === BISHOP ? B_OFF : t === ROOK ? R_OFF : K_OFF) {
+          for (let s = sq + d; !(s & 0x88); s += d) { out.push(s); if (own(s)) break; }
+        }
+      }
+      return out;
+    },
+    /** Доска после хода заранее, как её показывать: фигура переставлена, ладья при рокировке тоже. */
+    apply(board, pm) {
+      const b = new Int8Array(board), p = b[pm.from];
+      if (!p) return b;
+      b[pm.from] = 0;
+      b[pm.to] = pm.promo ? (p & 24) | pm.promo : p;
+      if ((p & 7) === KING && Math.abs(pm.to - pm.from) === 2) {
+        const base = pm.from & 0x70, short = pm.to > pm.from;
+        const rf = base + (short ? 7 : 0), rt = base + (short ? 5 : 3);
+        if (b[rf] === ((p & 24) | ROOK)) { b[rt] = b[rf]; b[rf] = 0; }
+      }
+      return b;
+    },
+    /** Превращение при ходе заранее — всегда в ферзя. */
+    promo(board, from, to) {
+      const p = board[from];
+      return p && (p & 7) === PAWN && ((to >> 4) === 7 || (to >> 4) === 0) ? QUEEN : 0;
+    }
   };
 
   root.LC = root.LC || {};
@@ -462,6 +531,6 @@
     PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, WHITE, BLACK, FLAGS: F, START_FEN,
     TYPE_CH, CH_TYPE, REASONS,
     sqName, sqIndex, pieceInfo, uci,
-    Position, Game
+    Position, Game, Premove
   });
 })(typeof window !== 'undefined' ? window : globalThis);

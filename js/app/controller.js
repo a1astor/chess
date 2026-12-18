@@ -13,6 +13,15 @@
   const playerName = S => { const n = S.get('playerName'); return !n || n === 'Игрок' ? t('player') : n; };
   const START_COUNT = { p: 8, n: 2, b: 2, r: 2, q: 1 };
   const VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+  /** Темп анимации (настройка animPace) → множитель скорости сцен; Infinity — ходы и взятия без анимации. */
+  const PACE_SPEED = { normal: 1, fast: 2, instant: Infinity };
+  /** Пауза автопросмотра между ходами, мс. */
+  const AUTOPLAY_PAUSE = { normal: 650, fast: 350, instant: 150 };
+  /** Скорость, с которой доигрывается уже идущая сцена при переходе на «мгновенно». */
+  const FLUSH_SPEED = 200;
+  /** Сцены не медленнее этого ускорил сам игрок (fastForward в board.js даёт ×8) — их темп не трогаем. */
+  const FF_SPEED = 8;
+  const hasPace = p => Object.prototype.hasOwnProperty.call(PACE_SPEED, p);
 
   class App {
     constructor() {
@@ -36,10 +45,20 @@
       this.saved = false;
       this.ended = false;
       this.listeners = [];
+      this.premoves = [];           // ходы, назначенные заранее, пока думает компьютер: [{ from, to, promo }]
+      this.demoing = false;
+      this.clock = null;            // шахматные часы партии с контролем времени (LC.Clock) или null
+      this.clockTimer = 0;          // тикер табло и флажка; один, пока есть часы
+      this.promoCancel = null;      // закрыть открытый выбор превращения
       this.view.handlers = {
         canSelect: sq => this.canSelect(sq),
         targets: sq => this.targetsFor(sq),
-        move: (f, t) => this.onUserMove(f, t)
+        move: (f, t) => this.onUserMove(f, t),
+        canPremove: sq => this.canPremove(sq),
+        premoveTargets: sq => this.premoveTargetsFor(sq),
+        premove: (f, t) => this.addPremove(f, t),
+        peek: sq => this.peek(sq),
+        cancel: () => this.clearPremoves()
       };
       this.applySettings();
       this.bindUI();
@@ -47,12 +66,31 @@
 
     onRefresh(fn) { this.listeners.push(fn); }
 
+    /** Множитель скорости анимации по настройке animPace: normal — 1, fast — 2,
+     *  instant — Infinity (ходы ставятся сразу, без анимации; проверять через isFinite). */
+    paceSpeed() { const p = this.S.get('animPace'); return hasPace(p) ? PACE_SPEED[p] : 1; }
+
+    /** Сменить темп анимации ('normal' | 'fast' | 'instant'). Идущая анимация подстраивается сразу:
+     *  «мгновенно» её доигрывает, «быстро» и «нормально» меняют её скорость, но ускоренную игроком не замедляют. */
+    setPace(pace) {
+      if (!hasPace(pace)) return;
+      const was = this.paceSpeed(), now = PACE_SPEED[pace];
+      this.S.set('animPace', pace);
+      for (const sc of this.view.scenes) {
+        if (sc.finished) continue;
+        if (!isFinite(now)) sc.speed = Math.max(sc.speed, FLUSH_SPEED);
+        else if (sc.speed < FF_SPEED) sc.speed *= now / (isFinite(was) ? was : 1);   // при «мгновенно» играло только демо, ×1
+      }
+      this.refresh();
+    }
+
     applySettings() {
       const S = this.S, v = this.view;
       v.themeId = S.get('theme');
       v.useSetTheme = S.get('useSetTheme');
       v.coords = S.get('coords');
       v.showTargets = S.get('showTargets');
+      if (!S.get('premoves')) this.clearPremoves();
       v.cinema = S.get('animCinema');
       v.setTilt(S.get('board3d'));
       LC.Sound.enabled = S.get('sound');
@@ -66,6 +104,8 @@
     /* ------------------------------ Режимы ------------------------------ */
     stopAll() {
       this.token++;
+      this.pauseClock();
+      if (this.promoCancel) this.promoCancel();
       this.thinking = false;
       this.view.clearScenes();
       this.busy = false;
@@ -74,6 +114,7 @@
       this.view.arrows = [];
       this.view.marks.clear();
       this.view.fallen = -1;
+      this.clearPremoves();
     }
 
     newGame(opts) {
@@ -87,6 +128,8 @@
       this.trainer = null; this.study = null; this.trainResult = null;
       this.dbId = null; this.saved = false; this.ended = false;
       this.game.reset(opts.fen);
+      const tc = opts.tc && opts.tc.base > 0 ? opts.tc : null;   // контроль времени { base, inc } в секундах или без часов
+      this.setClock(tc, this.game.pos.turnColor());
       const level = this.level;
       const labels = () => {
         const name = playerName(this.S), aiName = t('computer', { level: t('level.' + level) });
@@ -95,7 +138,7 @@
           : { Event: t('hdr.twoPlayers'), Site: t('app.title'), White: t('color.w'), Black: t('color.b') };
       };
       this.players = vs !== 'ai' ? { w: 'human', b: 'human' } : color === 'w' ? { w: 'human', b: 'ai' } : { w: 'ai', b: 'human' };
-      this.game.headers = Object.assign({ Date: today() }, labels());
+      this.game.headers = Object.assign({ Date: today() }, labels(), tc ? { TimeControl: LC.TimeControl.pgnTag(tc) } : null);
       this.relabelFn = labels;
       this.view.flipped = vs === 'ai' && color === 'b';
       this.ply = 0;
@@ -108,6 +151,7 @@
       this.stopAll();
       meta = meta || {};
       this.mode = 'view';
+      this.setClock(null);
       this.trainer = null; this.trainResult = null;
       this.study = meta.study || null;
       this.relabelFn = null;
@@ -129,6 +173,7 @@
       g.truncate(this.ply);
       g.forced = null;
       this.mode = 'play';
+      this.setClock(null);   // продолжение с позиции — без часов
       this.study = null; this.trainer = null; this.trainResult = null;
       this.dbId = null; this.saved = false; this.ended = false;
       const turn = g.pos.turnColor();
@@ -139,6 +184,7 @@
       } else this.players = { w: 'human', b: 'human' };
       this.relabelFn = null;
       g.headers = Object.assign({}, g.headers, { Event: t('hdr.continued', { event: g.headers.Event || t('hdr.game') }), Date: today(), Result: '*' });
+      delete g.headers.TimeControl;   // продолжение идёт без часов
       this.refresh();
       this.maybeAI();
     }
@@ -162,14 +208,100 @@
       return Array.from(seen.values());
     }
 
+    /* -------------------------- Ходы заранее -------------------------- */
+    /** Цвет, за который сейчас можно назначить ход заранее: в игре с компьютером, пока ходить по-настоящему нельзя
+     *  (компьютер думает или идёт анимация). */
+    premoveSide() {
+      if (this.mode !== 'play' || this.ended || this.demoing || !this.isLive() || !this.S.get('premoves')) return null;
+      if (this.players.w === this.players.b) return null;
+      const human = this.players.w === 'human' ? 'w' : 'b';
+      if (this.game.pos.turnColor() === human && !this.busy && !this.thinking) return null;
+      return human;
+    }
+
+    canPremove(sq) {
+      const side = this.premoveSide();
+      if (!side || this.premoves.length >= 12) return false;
+      const info = LC.pieceInfo(this.view.display()[sq]);
+      return !!info && info.color === side;
+    }
+
+    premoveTargetsFor(sq) {
+      const b = this.view.display(), pawn = (b[sq] & 7) === LC.PAWN;
+      return LC.Premove.targets(b, sq, this.game.pos.castling)
+        .map(to => ({ to, capture: !!b[to] || (pawn && (to - sq) % 16 !== 0) }));
+    }
+
+    addPremove(from, to) {
+      const b = this.view.display();
+      if (!b[from]) return;
+      this.premoves.push({ from, to, promo: LC.Premove.promo(b, from, to) });
+      this.syncPremoves();
+      LC.Sound.play('click');
+      this.maybePremove();
+    }
+
+    clearPremoves() {
+      if (!this.premoves.length) return;
+      this.premoves = [];
+      this.syncPremoves();
+    }
+
+    syncPremoves() {
+      this.view.premoves = this.premoves.slice();
+      this.view.requestRender();
+      this.renderStatus();
+    }
+
+    /** Очередь дошла до игрока: первый ход заранее играется, если он законен, иначе вся очередь сбрасывается. */
+    maybePremove() {
+      if (!this.premoves.length || this.busy || this.thinking || this.demoing) return false;
+      if (this.mode !== 'play' || this.ended || !this.isLive() || this.players.w === this.players.b) return false;
+      const human = this.players.w === 'human' ? 'w' : 'b';
+      if (this.game.pos.turnColor() !== human) return false;
+      const pm = this.premoves.shift();
+      const m = this.game.pos.legalMoves().find(x => x.from === pm.from && x.to === pm.to && (!x.promo || x.promo === (pm.promo || LC.QUEEN)));
+      if (!m) { this.premoves = []; this.syncPremoves(); this.reselect(); return false; }
+      this.syncPremoves();
+      this.playMove(m);
+      return true;
+    }
+
+    /** Фигура, выбранная для хода заранее, когда настала очередь игрока, становится обычным выбором. */
+    reselect() {
+      const v = this.view;
+      if (v.selected < 0 || v.tmode !== 'pre') return;
+      if (this.canSelect(v.selected)) { v.tmode = 'move'; v.targets = this.targetsFor(v.selected); v.requestRender(); }
+      else v.clearSelection();
+    }
+
+    /** Подсказка: куда может пойти фигура, которой сейчас ходить нельзя, — своя (для справки) или соперника. */
+    peek(sq) {
+      if (this.busy) return null;
+      const pos = this.game.positionAt(this.ply), p = pos.board[sq];
+      if (!p || (this.premoves.length && this.view.display()[sq] !== p)) return null;
+      const own = LC.pieceInfo(p).color === this.myColor(pos);
+      if (!this.S.get(own ? 'showTargets' : 'enemyMoves')) return null;
+      const seen = new Map();
+      for (const m of pos.movesOf(sq)) if (!seen.has(m.to)) seen.set(m.to, { to: m.to, capture: !!m.captured });
+      return { mode: own ? 'own' : 'foe', targets: Array.from(seen.values()) };
+    }
+
+    /** «Свой» цвет: за кого играет человек; в просмотре и игре вдвоём — та сторона, чья очередь. */
+    myColor(pos) {
+      if (this.mode === 'train' && this.trainer) return this.trainer.color;
+      if (this.mode === 'play' && this.players.w !== this.players.b) return this.players.w === 'human' ? 'w' : 'b';
+      return pos.turnColor();
+    }
+
     async onUserMove(from, to) {
       const legal = this.game.pos.legalMoves().filter(m => m.from === from && m.to === to);
       if (!legal.length) return;
       let m = legal[0];
       if (legal.length > 1) {
-        const color = (m.piece & LC.WHITE) ? 'w' : 'b';
+        const color = (m.piece & LC.WHITE) ? 'w' : 'b', tok = this.token;
         const t = this.S.get('autoQueen') ? LC.QUEEN : await this.askPromotion(to, color);
-        if (!t) return;
+        if (!t || tok !== this.token) return;   // пока выбирали фигуру, партия могла закончиться (флажок, сдача)
         m = legal.find(x => x.promo === t) || m;
       }
       if (this.mode === 'train') return this.trainUserMove(m);
@@ -184,7 +316,8 @@
         const S = this.view.sq;
         box.style.left = Math.max(0, Math.min(this.view.size - S * 4.2, c.x - S * 2.1)) + 'px';
         box.style.top = Math.max(0, Math.min(this.view.size - S * 1.2, c.y - S * 0.6)) + 'px';
-        const done = t => { box.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(t); };
+        const done = t => { box.classList.add('hidden'); document.removeEventListener('keydown', onKey); this.promoCancel = null; resolve(t); };
+        this.promoCancel = () => done(null);
         const onKey = e => { if (e.key === 'Escape') done(null); };
         [['q', LC.QUEEN], ['r', LC.ROOK], ['b', LC.BISHOP], ['n', LC.KNIGHT]].forEach(([t, code]) => {
           box.appendChild(el('button', { class: 'promo-btn', title: LC.t('piece.' + t), onclick: () => done(code) }, pieceIcon(t, color, Math.round(S * 0.8))));
@@ -197,10 +330,13 @@
 
     async playMove(m, opts) {
       opts = opts || {};
-      const tok = this.token;
+      const clock = this.mode === 'play' && !this.ended ? this.clock : null;
+      if (clock && clock.flagged()) { this.flagFall(clock.flagged()); return null; }   // время вышло раньше хода
+      const tok = this.token, mover = this.game.pos.turnColor();
       const before = new Int8Array(this.game.pos.board);
       const entry = this.game.move(m);
       if (!entry) return null;
+      if (clock) clock.press(mover);   // часы соперника пойдут, когда закончится анимация (maybeAI)
       this.ply = this.game.ply;
       this.saved = false;
       this.refresh();
@@ -213,15 +349,16 @@
     async animateEntry(before, entry, opts) {
       opts = opts || {};
       const v = this.view, S = this.S;
-      v.clearSelection();
+      if (v.tmode !== 'pre') v.clearSelection();   // фигуру, выбранную для хода заранее, не сбрасываем
       v.arrows = []; v.marks.clear(); v.fallen = -1; v.checkSq = -1;
       v.lastMove = { from: entry.move.from, to: entry.move.to };
       const capture = !!entry.move.captured;
-      const anim = !opts.instant && (S.get('animMoves') || (capture && S.get('animCaptures')));
+      const pace = this.paceSpeed();   // «мгновенно» (Infinity) — как выключенная анимация: только звук
+      const anim = !opts.instant && isFinite(pace) && (S.get('animMoves') || (capture && S.get('animCaptures')));
       if (anim) {
         this.busy = true;
         v.setBoard(before);
-        await LC.Anim.playMove(v, entry.move, { captures: S.get('animCaptures'), speed: S.get('animSpeed') * (opts.speed || 1) });
+        await LC.Anim.playMove(v, entry.move, { captures: S.get('animCaptures'), speed: pace * (opts.speed || 1) });
         this.busy = false;
       } else {
         LC.Sound.play(capture ? 'capture' : 'move');
@@ -244,22 +381,27 @@
     }
 
     maybeAI() {
-      if (this.mode !== 'play' || this.ended || !this.isLive()) return;
+      if (this.mode !== 'play' || this.ended) return;
+      this.runClock();   // очередь перешла — часы идут, даже если игрок смотрит прежние ходы
+      if (!this.isLive()) return;
       const turn = this.game.pos.turnColor();
       if (this.players[turn] === 'ai') this.aiMove();
+      else if (!this.maybePremove()) this.reselect();
     }
 
     async aiMove() {
-      const tok = this.token;
+      const tok = this.token, ai = this.game.pos.turnColor();
       this.thinking = true;
       this.refresh();
-      await sleep(220);
+      await sleep(this.clock && this.clock.remaining(ai) < 10000 ? 30 : 220);   // в цейтноте не медлит
       if (tok !== this.token) return;
       const lvl = LC.AI.LEVELS[this.level] || LC.AI.LEVELS[2];
+      const clock = this.clock;   // токен тот же — значит, и часы те же
+      const timeMs = clock ? LC.TimeControl.thinkBudget(clock.remaining(ai), clock.inc, lvl.timeMs) : lvl.timeMs;
       let m = null;
       try {
         m = await LC.AI.think(this.game.pos, {
-          depth: lvl.depth, timeMs: lvl.timeMs, noise: lvl.noise,
+          depth: lvl.depth, timeMs, noise: lvl.noise,
           book: pos => (Math.random() < lvl.bookChance ? LC.Book.randomMove(pos) : null)
         });
       } catch (e) { console.error(e); }
@@ -268,6 +410,69 @@
       if (!m) { this.refresh(); return; }
       if (!this.isLive()) { this.ply = this.game.ply; this.showPly(); }
       await this.playMove(m);
+    }
+
+    /* ------------------------------ Часы ------------------------------ */
+    /** Поставить часы новой партии (tc — { base, inc } в секундах) или убрать их (null). Тикер — всегда один. */
+    setClock(tc, firstTurn) {
+      this.clock = tc ? new LC.Clock(tc, undefined, firstTurn) : null;
+      if (this.clock && !this.clockTimer) this.clockTimer = setInterval(() => this.tickClock(), 100);
+      if (!this.clock && this.clockTimer) { clearInterval(this.clockTimer); this.clockTimer = 0; }
+    }
+
+    /** Пустить часы стороны, чья очередь, — только когда она может ходить: идёт партия, нет анимации и демо, вкладка видна. */
+    runClock() {
+      const c = this.clock;
+      if (!c || this.mode !== 'play' || this.ended || this.busy || this.demoing || document.hidden) return;
+      c.run();
+      this.updateClocks();
+    }
+
+    pauseClock() {
+      if (!this.clock) return;
+      this.clock.pause();
+      this.updateClocks();
+    }
+
+    /** Раз в 100 мс: флажок, табло; часы, которые ещё не пустили, пускаются, как только сторона может ходить. */
+    tickClock() {
+      const c = this.clock;
+      if (!c) return;
+      if (this.mode === 'play' && !this.ended) {
+        const loser = c.flagged();
+        if (loser) return this.flagFall(loser);
+        if (!c.running) this.runClock();
+      }
+      this.updateClocks();
+    }
+
+    /** Флажок упал: проигрыш по времени, а если у соперника не хватает фигур для мата — ничья. */
+    flagFall(loser) {
+      if (this.mode !== 'play' || this.ended || !this.clock) return;
+      const winner = loser === 'w' ? 'b' : 'w';
+      this.stopAll();
+      if (LC.TimeControl.canMate(this.game.pos, winner)) this.game.setResult(winner === 'w' ? '1-0' : '0-1', 'timeout');
+      else this.game.setResult('1/2-1/2', 'timeoutMaterial');
+      this.ply = this.game.ply;
+      this.showPly();
+      this.onGameOver(this.game.status());
+    }
+
+    /** Классы табло стороны color: её часы идут, мало времени, флажок упал. */
+    clockClass(color, rem) {
+      const c = this.clock;
+      return 'pclock' + (c.running && c.turn === color ? ' active' : '') + (rem > 0 && rem < 10000 ? ' low' : '') + (rem <= 0 ? ' flag' : '');
+    }
+
+    /** Обновить табло на месте, не перестраивая полоски игроков. */
+    updateClocks() {
+      if (!this.clock) return;
+      $$('.player-bar .pclock').forEach(e => {
+        const rem = this.clock.remaining(e.dataset.color);
+        const text = LC.TimeControl.format(rem), cls = this.clockClass(e.dataset.color, rem);
+        if (e.textContent !== text) e.textContent = text;
+        if (e.className !== cls) e.className = cls;
+      });
     }
 
     /* ---------------------------- Навигация ---------------------------- */
@@ -292,6 +497,7 @@
       ply = Math.max(0, Math.min(this.game.ply, ply));
       if (ply === this.ply) return;
       if (this.mode === 'train' && this.trainer && !this.trainer.done) return;
+      if (ply !== this.game.ply) this.clearPremoves();
       const prev = this.ply;
       this.ply = ply;
       if (ply === prev + 1 && animate !== false && this.S.get('animReplay')) {
@@ -316,7 +522,7 @@
         await sleep(400);
         while (this.autoplayOn && tok === this.token && this.ply < this.game.ply) {
           await this.goto(this.ply + 1, true);
-          await sleep(650);
+          await sleep(AUTOPLAY_PAUSE[this.S.get('animPace')] || 650);
         }
         this.autoplayOn = false;
         this.refresh();
@@ -336,6 +542,7 @@
         if (this.ended && turn !== human) n = 1;
       }
       this.game.truncate(Math.max(0, this.game.ply - n));
+      if (this.clock) this.clock.rewind(this.game.ply, this.game.pos.turnColor());   // время — как было до отменённых ходов
       this.ply = this.game.ply;
       this.ended = false;
       this.showPly();
@@ -384,22 +591,30 @@
 
     onGameOver(st) {
       this.ended = true;
+      this.pauseClock();
       this.thinking = false;
+      this.clearPremoves();
+      if (this.view.tmode === 'pre') this.view.clearSelection();
       this.refresh();
       const v = this.view;
       if (st.reason === 'checkmate') {
         const pos = this.game.pos;
         const ksq = pos.kings[pos.turn === LC.WHITE ? 0 : 1];
-        this.busy = true;
-        const sc = v.newScene();
-        const info = LC.pieceInfo(pos.board[ksq]);
-        const c = v.center(ksq);
-        sc.hidden.add(ksq);
-        const s = sc.addSprite({ type: info.type, color: info.color, x: c.x, y: c.y, pivotY: 0.4 });
-        const dir = info.color === 'w' ? -1 : 1;
-        sc.tween(500, (e, t) => { s.ox = Math.sin(t * 50) * 2 * (1 - t); })
-          .then(() => sc.tween(650, e => { s.rot = dir * 1.35 * e; }, 'outBounce'))
-          .then(() => { v.finishScene(sc); v.fallen = ksq; this.busy = false; v.requestRender(); });
+        const pace = this.paceSpeed();
+        if (!isFinite(pace)) { v.fallen = ksq; v.requestRender(); }   // «мгновенно»: король сразу лежит
+        else {
+          this.busy = true;
+          const sc = v.newScene();
+          sc.speed = pace;
+          const info = LC.pieceInfo(pos.board[ksq]);
+          const c = v.center(ksq);
+          sc.hidden.add(ksq);
+          const s = sc.addSprite({ type: info.type, color: info.color, x: c.x, y: c.y, pivotY: 0.4 });
+          const dir = info.color === 'w' ? -1 : 1;
+          sc.tween(500, (e, t) => { s.ox = Math.sin(t * 50) * 2 * (1 - t); })
+            .then(() => sc.tween(650, e => { s.rot = dir * 1.35 * e; }, 'outBounce'))
+            .then(() => { v.finishScene(sc); v.fallen = ksq; this.busy = false; v.requestRender(); });
+        }
       }
       const vsAI = this.players.w !== this.players.b;
       let snd = 'win';
@@ -422,7 +637,8 @@
       b.appendChild(el('div', { class: 'btn-row center' },
         el('button', { class: 'btn primary', onclick: () => { this.hideBanner(); $('#btnNewGame').click(); } }, t('ng.new')),
         el('button', { class: 'btn', onclick: () => this.hideBanner() }, t('ui.close'))));
-      setTimeout(() => b.classList.remove('hidden'), st.reason === 'checkmate' ? 1100 : 200);
+      const pace = this.paceSpeed();   // после мата баннер ждёт, пока упадёт король (≈1.1 с при ×1)
+      setTimeout(() => b.classList.remove('hidden'), st.reason === 'checkmate' && isFinite(pace) ? 100 + 1000 / pace : 200);
     }
     hideBanner() { $('#banner').classList.add('hidden'); }
 
@@ -447,6 +663,7 @@
       this.stopAll();
       this.mode = 'train';
       this.study = null;
+      this.setClock(null);
       this.trainer = new LC.Trainer(fam, color, lineIdx);
       this.trainSpec = { familyId, color, lineIdx };
       this.trainResult = null;
@@ -585,16 +802,23 @@
       b[from] = (W ? LC.WHITE : LC.BLACK) | LC.CH_TYPE[at];
       b[to] = (W ? LC.BLACK : LC.WHITE) | LC.CH_TYPE[vt];
       this.busy = true;
+      this.demoing = true;
+      this.pauseClock();   // пока идёт демо, часы стоят
+      this.clearPremoves();
       v.clearSelection();
       v.lastMove = null; v.checkSq = -1; v.fallen = -1; v.arrows = []; v.marks.clear();
       v.setBoard(b);
       await sleep(250);
-      await LC.Anim.playMove(v, { from, to, piece: b[from], captured: b[to], flags: LC.FLAGS.CAPTURE, promo: 0 }, { captures: true, speed: this.S.get('animSpeed') });
+      // демо показывает взятие и при «мгновенно» — тогда с обычной скоростью
+      const pace = this.paceSpeed();
+      await LC.Anim.playMove(v, { from, to, piece: b[from], captured: b[to], flags: LC.FLAGS.CAPTURE, promo: 0 }, { captures: true, speed: isFinite(pace) ? pace : 1 });
       await sleep(500);
       v.setBoard(saved.board);
       v.clearDecals();
       v.lastMove = saved.lm; v.checkSq = saved.chk; v.fallen = saved.fallen; v.arrows = saved.arrows;
       this.busy = false;
+      this.demoing = false;
+      this.runClock();
       v.requestRender();
     }
 
@@ -649,6 +873,9 @@
         text = t(st.turn === 'w' ? 'status.white' : 'status.black') + (st.check ? t('status.check') : '');
         if (!this.isLive()) text = t('status.view', { ply: this.ply, total: g.ply }) + text;
       }
+      if (this.premoves.length) {
+        text += ' · ' + t('status.premove', { moves: this.premoves.map(pm => LC.sqName(pm.from) + '–' + LC.sqName(pm.to)).join(', ') });
+      }
       line.textContent = text;
       line.className = 'statusline' + (st.check && !st.over ? ' check' : '') + (this.thinking ? ' thinking' : '');
 
@@ -680,6 +907,7 @@
       const mat = c => Object.keys(VALUES).reduce((s, t) => s + VALUES[t] * counts[c][t], 0);
       const diff = mat('w') - mat('b');
       const standard = g.startFen === LC.START_FEN;
+      const clock = this.mode === 'play' ? this.clock : null;
       const fill = (bar, color) => {
         const name = color === 'w' ? (g.headers.White || t('color.w')) : (g.headers.Black || t('color.b'));
         bar.innerHTML = '';
@@ -699,6 +927,10 @@
         const turn = pos.turnColor() === color && !g.status(this.ply).over;
         bar.classList.toggle('turn', turn);
         if (this.thinking && turn) bar.appendChild(el('span', { class: 'pthink' }, t('bar.thinking')));
+        if (clock) {   // табло — последним: margin-left:auto прижимает его вправо
+          const rem = clock.remaining(color);
+          bar.appendChild(el('span', { class: this.clockClass(color, rem), 'data-color': color, title: t('clock.title') }, LC.TimeControl.format(rem)));
+        }
       };
       const topColor = this.view.flipped ? 'w' : 'b';
       fill($('#barTop'), topColor);
@@ -754,6 +986,7 @@
         else if (e.key === 'End') this.goto(this.game.ply, false);
         else if (e.key === 'f' || e.key === 'а') this.flip();
         else if (e.key === ' ' && this.view.isAnimating()) { e.preventDefault(); this.view.fastForward(); }
+        else if (e.key === 'Escape' && (this.premoves.length || this.view.selected >= 0)) { this.clearPremoves(); this.view.clearSelection(); }
         else return;
         e.preventDefault();
       });
@@ -773,6 +1006,8 @@
       $('#btnCopyPgn').addEventListener('click', () => this.showPGN());
       $('#btnPlayFrom').addEventListener('click', () => this.askPlayFrom());
       document.addEventListener('pointerdown', () => LC.Sound.unlock(), { once: true });
+      // свёрнутая вкладка — часы стоят; вернулись — идут (если не идёт анимация: тогда их пустит конец хода)
+      document.addEventListener('visibilitychange', () => (document.hidden ? this.pauseClock() : this.runClock()));
     }
 
     flip() {

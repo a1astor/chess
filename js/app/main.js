@@ -18,7 +18,10 @@
     LC.app = app;
     LC.Panels.init(app);
     const S = LC.Settings;
-    app.newGame({ vs: 'ai', color: 'w', level: S.get('aiLevel') });
+    // контроль времени — как выбран в панели «Новая партия» (часы пойдут только после первого хода)
+    const tcId = S.get('timeControl'), cust = S.get('tcCustom') || {};
+    const tc = tcId === 'custom' ? LC.TimeControl.make(cust.min, cust.inc) : LC.TimeControl.parse(tcId);
+    app.newGame({ vs: 'ai', color: 'w', level: S.get('aiLevel'), tc });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

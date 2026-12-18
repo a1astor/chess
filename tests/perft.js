@@ -31,4 +31,23 @@ for (const [fen, expected] of cases) {
     console.log(`${pass ? 'OK  ' : 'FAIL'} d${i + 1} ${got} (ожидалось ${exp}) ${Date.now() - t}мс  ${fen.slice(0, 30)}`);
   });
 }
+// Ходы фигуры не в свою очередь и ходы заранее
+const { Premove, sqIndex: I, sqName: N } = globalThis.LC;
+const names = list => list.map(N).sort().join(' ');
+const expect = (what, got, exp) => { const pass = got === exp; ok = ok && pass; console.log(`${pass ? 'OK  ' : 'FAIL'} ${what}: ${got}${pass ? '' : ' (ожидалось ' + exp + ')'}`); };
+{
+  const pos = new Position('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1');
+  expect('ходы коня g1, когда очередь чёрных', names(pos.movesOf(I('g1')).map(m => m.to)), 'e2 f3 h3');
+  expect('ходы пешки e7 в свою очередь', names(pos.movesOf(I('e7')).map(m => m.to)), 'e5 e6');
+  expect('очередь в позиции не изменилась', pos.turnColor(), 'b');
+  const b = pos.board;
+  expect('заранее: ферзь d1 (свои фигуры — стоп)', names(Premove.targets(b, I('d1'), pos.castling)), 'c1 c2 d2 e1 e2 f3 g4 h5');
+  expect('заранее: пешка d2', names(Premove.targets(b, I('d2'), pos.castling)), 'c3 d3 d4 e3');
+  const c = new Position('r3k2r/8/8/8/8/8/8/R3K1NR w KQkq - 0 1');
+  expect('заранее: король e1 (рокировка в короткую закрыта конём)', names(Premove.targets(c.board, I('e1'), c.castling)), 'c1 d1 d2 e2 f1 f2');
+  const after = Premove.apply(Premove.apply(c.board, { from: I('g1'), to: I('f3') }), { from: I('e1'), to: I('g1') });
+  expect('показ рокировки заранее', [after[I('g1')], after[I('f1')], after[I('h1')]].join(','), [8 | 6, 8 | 4, 0].join(','));
+  const p = new Position('8/4P3/8/8/8/8/8/k6K w - - 0 1');
+  expect('превращение заранее — в ферзя', Premove.promo(p.board, I('e7'), I('e8')), 5);
+}
 process.exit(ok ? 0 : 1);
