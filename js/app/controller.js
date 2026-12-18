@@ -390,9 +390,10 @@
       return entry;
     }
 
+    /** Сыграть ход на доске. false — пока шла анимация, партию сменили: доска уже чужая, её не трогаем. */
     async animateEntry(before, entry, opts) {
       opts = opts || {};
-      const v = this.view, S = this.S;
+      const v = this.view, S = this.S, tok = this.token;
       if (v.tmode !== 'pre') v.clearSelection();   // фигуру, выбранную для хода заранее, не сбрасываем
       v.arrows = []; v.marks.clear(); v.fallen = -1; v.checkSq = -1;
       v.lastMove = { from: entry.move.from, to: entry.move.to };
@@ -405,6 +406,8 @@
         // свёрнутая вкладка: анимация подождёт возвращения, а звук — сразу, чтобы ход было слышно
         if (document.hidden) LC.Sound.play(capture ? 'capture' : 'move');
         await LC.Anim.playMove(v, entry.move, { captures: S.get('animCaptures'), speed: pace * (opts.speed || 1) });
+        // новую партию начали посреди анимации: старая доигрывает уже после сброса сцен (по таймеру)
+        if (tok !== this.token) return false;
         this.busy = false;
       } else {
         LC.Sound.play(capture ? 'capture' : 'move');
@@ -416,6 +419,7 @@
         if (pos.hasLegalMove()) LC.Sound.play('check');
       }
       v.requestRender();
+      return true;
     }
 
     /** Заголовок свёрнутой вкладки: «Ваш ход» или итог партии. Вернулись на вкладку — прежний заголовок. */
@@ -562,7 +566,7 @@
       if (ply === prev + 1 && animate !== false && this.S.get('animReplay')) {
         const before = new Int8Array(this.game.positionAt(prev).board);
         this.refresh();
-        await this.animateEntry(before, this.game.history[ply - 1]);
+        if (!await this.animateEntry(before, this.game.history[ply - 1])) return;
         if (this.ply === this.game.ply) this.showPly();
       } else {
         this.view.clearDecals();
