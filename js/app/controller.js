@@ -47,6 +47,9 @@
       this.listeners = [];
       this.premoves = [];           // ходы, назначенные заранее, пока думает компьютер: [{ from, to, promo }]
       this.demoing = false;
+      this.clock = null;            // шахматные часы партии с контролем времени (LC.Clock) или null
+      this.clockTimer = 0;          // тикер табло и флажка; один, пока есть часы
+      this.promoCancel = null;      // закрыть открытый выбор превращения
       this.view.handlers = {
         canSelect: sq => this.canSelect(sq),
         targets: sq => this.targetsFor(sq),
@@ -101,6 +104,8 @@
     /* ------------------------------ Режимы ------------------------------ */
     stopAll() {
       this.token++;
+      this.pauseClock();
+      if (this.promoCancel) this.promoCancel();
       this.thinking = false;
       this.view.clearScenes();
       this.busy = false;
@@ -123,6 +128,8 @@
       this.trainer = null; this.study = null; this.trainResult = null;
       this.dbId = null; this.saved = false; this.ended = false;
       this.game.reset(opts.fen);
+      const tc = opts.tc && opts.tc.base > 0 ? opts.tc : null;   // контроль времени { base, inc } в секундах или без часов
+      this.setClock(tc, this.game.pos.turnColor());
       const level = this.level;
       const labels = () => {
         const name = playerName(this.S), aiName = t('computer', { level: t('level.' + level) });
@@ -131,7 +138,7 @@
           : { Event: t('hdr.twoPlayers'), Site: t('app.title'), White: t('color.w'), Black: t('color.b') };
       };
       this.players = vs !== 'ai' ? { w: 'human', b: 'human' } : color === 'w' ? { w: 'human', b: 'ai' } : { w: 'ai', b: 'human' };
-      this.game.headers = Object.assign({ Date: today() }, labels());
+      this.game.headers = Object.assign({ Date: today() }, labels(), tc ? { TimeControl: LC.TimeControl.pgnTag(tc) } : null);
       this.relabelFn = labels;
       this.view.flipped = vs === 'ai' && color === 'b';
       this.ply = 0;
@@ -144,6 +151,7 @@
       this.stopAll();
       meta = meta || {};
       this.mode = 'view';
+      this.setClock(null);
       this.trainer = null; this.trainResult = null;
       this.study = meta.study || null;
       this.relabelFn = null;
@@ -165,6 +173,7 @@
       g.truncate(this.ply);
       g.forced = null;
       this.mode = 'play';
+      this.setClock(null);   // продолжение с позиции — без часов
       this.study = null; this.trainer = null; this.trainResult = null;
       this.dbId = null; this.saved = false; this.ended = false;
       const turn = g.pos.turnColor();
@@ -175,6 +184,7 @@
       } else this.players = { w: 'human', b: 'human' };
       this.relabelFn = null;
       g.headers = Object.assign({}, g.headers, { Event: t('hdr.continued', { event: g.headers.Event || t('hdr.game') }), Date: today(), Result: '*' });
+      delete g.headers.TimeControl;   // продолжение идёт без часов
       this.refresh();
       this.maybeAI();
     }
@@ -289,9 +299,9 @@
       if (!legal.length) return;
       let m = legal[0];
       if (legal.length > 1) {
-        const color = (m.piece & LC.WHITE) ? 'w' : 'b';
+        const color = (m.piece & LC.WHITE) ? 'w' : 'b', tok = this.token;
         const t = this.S.get('autoQueen') ? LC.QUEEN : await this.askPromotion(to, color);
-        if (!t) return;
+        if (!t || tok !== this.token) return;   // пока выбирали фигуру, партия могла закончиться (флажок, сдача)
         m = legal.find(x => x.promo === t) || m;
       }
       if (this.mode === 'train') return this.trainUserMove(m);
@@ -306,7 +316,8 @@
         const S = this.view.sq;
         box.style.left = Math.max(0, Math.min(this.view.size - S * 4.2, c.x - S * 2.1)) + 'px';
         box.style.top = Math.max(0, Math.min(this.view.size - S * 1.2, c.y - S * 0.6)) + 'px';
-        const done = t => { box.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(t); };
+        const done = t => { box.classList.add('hidden'); document.removeEventListener('keydown', onKey); this.promoCancel = null; resolve(t); };
+        this.promoCancel = () => done(null);
         const onKey = e => { if (e.key === 'Escape') done(null); };
         [['q', LC.QUEEN], ['r', LC.ROOK], ['b', LC.BISHOP], ['n', LC.KNIGHT]].forEach(([t, code]) => {
           box.appendChild(el('button', { class: 'promo-btn', title: LC.t('piece.' + t), onclick: () => done(code) }, pieceIcon(t, color, Math.round(S * 0.8))));
@@ -319,10 +330,13 @@
 
     async playMove(m, opts) {
       opts = opts || {};
-      const tok = this.token;
+      const clock = this.mode === 'play' && !this.ended ? this.clock : null;
+      if (clock && clock.flagged()) { this.flagFall(clock.flagged()); return null; }   // время вышло раньше хода
+      const tok = this.token, mover = this.game.pos.turnColor();
       const before = new Int8Array(this.game.pos.board);
       const entry = this.game.move(m);
       if (!entry) return null;
+      if (clock) clock.press(mover);   // часы соперника пойдут, когда закончится анимация (maybeAI)
       this.ply = this.game.ply;
       this.saved = false;
       this.refresh();
@@ -367,23 +381,27 @@
     }
 
     maybeAI() {
-      if (this.mode !== 'play' || this.ended || !this.isLive()) return;
+      if (this.mode !== 'play' || this.ended) return;
+      this.runClock();   // очередь перешла — часы идут, даже если игрок смотрит прежние ходы
+      if (!this.isLive()) return;
       const turn = this.game.pos.turnColor();
       if (this.players[turn] === 'ai') this.aiMove();
       else if (!this.maybePremove()) this.reselect();
     }
 
     async aiMove() {
-      const tok = this.token;
+      const tok = this.token, ai = this.game.pos.turnColor();
       this.thinking = true;
       this.refresh();
-      await sleep(220);
+      await sleep(this.clock && this.clock.remaining(ai) < 10000 ? 30 : 220);   // в цейтноте не медлит
       if (tok !== this.token) return;
       const lvl = LC.AI.LEVELS[this.level] || LC.AI.LEVELS[2];
+      const clock = this.clock;   // токен тот же — значит, и часы те же
+      const timeMs = clock ? LC.TimeControl.thinkBudget(clock.remaining(ai), clock.inc, lvl.timeMs) : lvl.timeMs;
       let m = null;
       try {
         m = await LC.AI.think(this.game.pos, {
-          depth: lvl.depth, timeMs: lvl.timeMs, noise: lvl.noise,
+          depth: lvl.depth, timeMs, noise: lvl.noise,
           book: pos => (Math.random() < lvl.bookChance ? LC.Book.randomMove(pos) : null)
         });
       } catch (e) { console.error(e); }
@@ -392,6 +410,69 @@
       if (!m) { this.refresh(); return; }
       if (!this.isLive()) { this.ply = this.game.ply; this.showPly(); }
       await this.playMove(m);
+    }
+
+    /* ------------------------------ Часы ------------------------------ */
+    /** Поставить часы новой партии (tc — { base, inc } в секундах) или убрать их (null). Тикер — всегда один. */
+    setClock(tc, firstTurn) {
+      this.clock = tc ? new LC.Clock(tc, undefined, firstTurn) : null;
+      if (this.clock && !this.clockTimer) this.clockTimer = setInterval(() => this.tickClock(), 100);
+      if (!this.clock && this.clockTimer) { clearInterval(this.clockTimer); this.clockTimer = 0; }
+    }
+
+    /** Пустить часы стороны, чья очередь, — только когда она может ходить: идёт партия, нет анимации и демо, вкладка видна. */
+    runClock() {
+      const c = this.clock;
+      if (!c || this.mode !== 'play' || this.ended || this.busy || this.demoing || document.hidden) return;
+      c.run();
+      this.updateClocks();
+    }
+
+    pauseClock() {
+      if (!this.clock) return;
+      this.clock.pause();
+      this.updateClocks();
+    }
+
+    /** Раз в 100 мс: флажок, табло; часы, которые ещё не пустили, пускаются, как только сторона может ходить. */
+    tickClock() {
+      const c = this.clock;
+      if (!c) return;
+      if (this.mode === 'play' && !this.ended) {
+        const loser = c.flagged();
+        if (loser) return this.flagFall(loser);
+        if (!c.running) this.runClock();
+      }
+      this.updateClocks();
+    }
+
+    /** Флажок упал: проигрыш по времени, а если у соперника не хватает фигур для мата — ничья. */
+    flagFall(loser) {
+      if (this.mode !== 'play' || this.ended || !this.clock) return;
+      const winner = loser === 'w' ? 'b' : 'w';
+      this.stopAll();
+      if (LC.TimeControl.canMate(this.game.pos, winner)) this.game.setResult(winner === 'w' ? '1-0' : '0-1', 'timeout');
+      else this.game.setResult('1/2-1/2', 'timeoutMaterial');
+      this.ply = this.game.ply;
+      this.showPly();
+      this.onGameOver(this.game.status());
+    }
+
+    /** Классы табло стороны color: её часы идут, мало времени, флажок упал. */
+    clockClass(color, rem) {
+      const c = this.clock;
+      return 'pclock' + (c.running && c.turn === color ? ' active' : '') + (rem > 0 && rem < 10000 ? ' low' : '') + (rem <= 0 ? ' flag' : '');
+    }
+
+    /** Обновить табло на месте, не перестраивая полоски игроков. */
+    updateClocks() {
+      if (!this.clock) return;
+      $$('.player-bar .pclock').forEach(e => {
+        const rem = this.clock.remaining(e.dataset.color);
+        const text = LC.TimeControl.format(rem), cls = this.clockClass(e.dataset.color, rem);
+        if (e.textContent !== text) e.textContent = text;
+        if (e.className !== cls) e.className = cls;
+      });
     }
 
     /* ---------------------------- Навигация ---------------------------- */
@@ -461,6 +542,7 @@
         if (this.ended && turn !== human) n = 1;
       }
       this.game.truncate(Math.max(0, this.game.ply - n));
+      if (this.clock) this.clock.rewind(this.game.ply, this.game.pos.turnColor());   // время — как было до отменённых ходов
       this.ply = this.game.ply;
       this.ended = false;
       this.showPly();
@@ -509,6 +591,7 @@
 
     onGameOver(st) {
       this.ended = true;
+      this.pauseClock();
       this.thinking = false;
       this.clearPremoves();
       if (this.view.tmode === 'pre') this.view.clearSelection();
@@ -580,6 +663,7 @@
       this.stopAll();
       this.mode = 'train';
       this.study = null;
+      this.setClock(null);
       this.trainer = new LC.Trainer(fam, color, lineIdx);
       this.trainSpec = { familyId, color, lineIdx };
       this.trainResult = null;
@@ -719,6 +803,7 @@
       b[to] = (W ? LC.BLACK : LC.WHITE) | LC.CH_TYPE[vt];
       this.busy = true;
       this.demoing = true;
+      this.pauseClock();   // пока идёт демо, часы стоят
       this.clearPremoves();
       v.clearSelection();
       v.lastMove = null; v.checkSq = -1; v.fallen = -1; v.arrows = []; v.marks.clear();
@@ -733,6 +818,7 @@
       v.lastMove = saved.lm; v.checkSq = saved.chk; v.fallen = saved.fallen; v.arrows = saved.arrows;
       this.busy = false;
       this.demoing = false;
+      this.runClock();
       v.requestRender();
     }
 
@@ -821,6 +907,7 @@
       const mat = c => Object.keys(VALUES).reduce((s, t) => s + VALUES[t] * counts[c][t], 0);
       const diff = mat('w') - mat('b');
       const standard = g.startFen === LC.START_FEN;
+      const clock = this.mode === 'play' ? this.clock : null;
       const fill = (bar, color) => {
         const name = color === 'w' ? (g.headers.White || t('color.w')) : (g.headers.Black || t('color.b'));
         bar.innerHTML = '';
@@ -840,6 +927,10 @@
         const turn = pos.turnColor() === color && !g.status(this.ply).over;
         bar.classList.toggle('turn', turn);
         if (this.thinking && turn) bar.appendChild(el('span', { class: 'pthink' }, t('bar.thinking')));
+        if (clock) {   // табло — последним: margin-left:auto прижимает его вправо
+          const rem = clock.remaining(color);
+          bar.appendChild(el('span', { class: this.clockClass(color, rem), 'data-color': color, title: t('clock.title') }, LC.TimeControl.format(rem)));
+        }
       };
       const topColor = this.view.flipped ? 'w' : 'b';
       fill($('#barTop'), topColor);
@@ -915,6 +1006,8 @@
       $('#btnCopyPgn').addEventListener('click', () => this.showPGN());
       $('#btnPlayFrom').addEventListener('click', () => this.askPlayFrom());
       document.addEventListener('pointerdown', () => LC.Sound.unlock(), { once: true });
+      // свёрнутая вкладка — часы стоят; вернулись — идут (если не идёт анимация: тогда их пустит конец хода)
+      document.addEventListener('visibilitychange', () => (document.hidden ? this.pauseClock() : this.runClock()));
     }
 
     flip() {

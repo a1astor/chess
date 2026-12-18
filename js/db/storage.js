@@ -24,7 +24,9 @@
     board3d: false, animCaptures: true, animCinema: true, animMoves: true, animReplay: true, sound: true, volume: 0.6,
     animPace: 'normal',  // темп анимации: normal (×1) | fast (×2) | instant (без анимации)
     animSpeed: 1,        // старый ползунок скорости: больше не используется, нужен только для перевода в animPace
-    autoQueen: false, premoves: true, enemyMoves: true, aiLevel: 2, playerName: ''  // пустое имя — «Игрок» на языке интерфейса
+    autoQueen: false, premoves: true, enemyMoves: true, aiLevel: 2, playerName: '',  // пустое имя — «Игрок» на языке интерфейса
+    timeControl: 'none',         // контроль времени новой партии: id из LC.TimeControls
+    tcCustom: { min: 10, inc: 5 }  // «своё»: минуты на партию и добавка за ход в секундах
   };
   const PACES = ['normal', 'fast', 'instant'];
 

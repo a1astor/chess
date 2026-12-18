@@ -28,10 +28,31 @@
       const sync = () => $('#ngAiRow').classList.toggle('hidden', $('#ngMode').value !== 'ai');
       $('#ngMode').addEventListener('change', sync);
       sync();
+      // контроль времени: пресет или «своё» (минуты + добавка)
+      const time = $('#ngTime'), tMin = $('#ngTimeMin'), tInc = $('#ngTimeInc');
+      this.renderTimes();
+      const tcId = LC.Settings.get('timeControl');
+      time.value = LC.TimeControls.includes(tcId) ? tcId : 'none';
+      const cust = Object.assign({ min: 10, inc: 5 }, LC.Settings.get('tcCustom'));
+      tMin.value = cust.min;
+      tInc.value = cust.inc;
+      const syncTime = () => $('#ngCustomRow').classList.toggle('hidden', time.value !== 'custom');
+      time.addEventListener('change', syncTime);
+      syncTime();
       $('#btnNewGame').addEventListener('click', () => {
         const level = +lvl.value;
         LC.Settings.set('aiLevel', level);
-        app.newGame({ vs: $('#ngMode').value, color: $('#ngColor').value, level });
+        const id = time.value;
+        LC.Settings.set('timeControl', id);
+        let tc = LC.TimeControl.parse(id);   // 'none' — без часов (null)
+        if (id === 'custom') {
+          // пустые минуты — прежнее значение, пустая добавка — 0; границы проверяет make()
+          tc = LC.TimeControl.make(Math.round(+tMin.value) || cust.min, Math.round(+tInc.value) || 0);
+          cust.min = tc.base / 60; cust.inc = tc.inc;
+          tMin.value = cust.min; tInc.value = cust.inc;
+          LC.Settings.set('tcCustom', { min: cust.min, inc: cust.inc });
+        }
+        app.newGame({ vs: $('#ngMode').value, color: $('#ngColor').value, level, tc });
         switchTab('game');
       });
       $('#btnAddLine').addEventListener('click', () => Openings.addFromGame());
@@ -41,6 +62,16 @@
       lvl.innerHTML = '';
       LC.AI.LEVELS.forEach((l, i) => lvl.appendChild(el('option', { value: i }, `${i + 1}. ${t('level.' + i)}`)));
       if (v !== '') lvl.value = v;
+    },
+    /** Список контролей времени: «5 + 3 · Блиц», «Без часов», «Своё…». */
+    renderTimes() {
+      const sel = $('#ngTime'), v = sel.value;
+      sel.innerHTML = '';
+      LC.TimeControls.forEach(id => {
+        const tc = LC.TimeControl.parse(id);   // у 'none' и 'custom' — null
+        sel.appendChild(el('option', { value: id }, tc ? `${LC.TimeControl.label(tc)} · ${t('tc.' + LC.TimeControl.category(tc))}` : t('tc.' + id)));
+      });
+      if (v !== '') sel.value = v;
     }
   };
 
@@ -556,6 +587,7 @@
       if (sel) sel.value = lang;
       LC.Book.build();
       NewGame.renderLevels();
+      NewGame.renderTimes();
       Sets.renderVictims();
       DB.render();
       Openings.render();

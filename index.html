@@ -70,6 +70,19 @@
               <select id="ngLevel"></select>
             </label>
           </div>
+          <div class="form-row">
+            <label class="lbl"><span data-i18n="ng.time">Контроль времени</span>
+              <select id="ngTime"></select>
+            </label>
+          </div>
+          <div class="form-row hidden" id="ngCustomRow">
+            <label class="lbl"><span data-i18n="tc.minutes">Минуты</span>
+              <input type="number" id="ngTimeMin" min="1" max="180" step="1">
+            </label>
+            <label class="lbl"><span data-i18n="tc.increment">Добавка за ход, с</span>
+              <input type="number" id="ngTimeInc" min="0" max="60" step="1">
+            </label>
+          </div>
           <button class="btn primary wide" id="btnNewGame" data-i18n="ng.new">Новая партия</button>
         </div>
 
@@ -168,6 +181,7 @@
   <script src="js/core/chess.js"></script>
   <script src="js/core/pgn.js"></script>
   <script src="js/core/ai.js"></script>
+  <script src="js/core/clock.js"></script>
   <!-- Анимации и звук -->
   <script src="js/anim/animator.js"></script>
   <script src="js/anim/sound.js"></script>
