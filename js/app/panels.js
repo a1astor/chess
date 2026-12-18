@@ -505,6 +505,11 @@
       const check = (k, label) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.get(k), onchange: e => set(k, e.target.checked) }), label);
       const theme = el('select', { onchange: e => set('theme', e.target.value) }, Object.entries(LC.THEMES).map(([id, th]) => el('option', { value: id }, I18N.tx('theme.' + id, th.name))));
       theme.value = S.get('theme');
+      // отрисовка: WebGL (свет и эффекты) или Canvas 2D; если WebGL не заработал — пояснение под списком
+      const render = el('select', { onchange: e => { set('renderer', e.target.value); Settings.render(); } },
+        ['webgl', 'canvas'].map(id => el('option', { value: id }, t('st.render.' + id))));
+      render.value = S.get('renderer');
+      const glNote = S.get('renderer') === 'webgl' && app.view.renderer !== 'webgl' ? el('p', { class: 'muted small' }, t('st.render.fail')) : null;
       // скорость анимаций: три кнопки, выбранная подсвечена (состояние ставит Pace.sync)
       const pace = el('div', { class: 'seg', role: 'group', 'aria-label': t('st.pace') },
         PACES.map(p => el('button', { type: 'button', class: 'seg-btn', 'data-pace': p, onclick: () => app.setPace(p) }, t('pace.' + p))));
@@ -521,6 +526,8 @@
           el('label', { class: 'lbl' }, lang)),
         el('div', { class: 'card' }, el('h4', null, t('st.board')),
           el('label', { class: 'lbl' }, t('st.theme'), theme),
+          el('label', { class: 'lbl' }, t('st.render'), render),
+          glNote,
           check('board3d', t('st.board3d')),
           check('useSetTheme', t('st.useSetTheme')),
           check('coords', t('st.coords')),

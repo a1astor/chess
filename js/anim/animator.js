@@ -766,6 +766,8 @@
         scene.warps.push({ left: o.freeze === undefined ? 30 + 45 * p : o.freeze, scale: 0.02 });
         if (o.slow || p >= 1.6) scene.warps.push({ left: o.slow || 220 + 60 * p, scale: 0.35 });
         view.camPunch = Math.max(view.camPunch || 0, 0.03 * p);
+        // ударная волна по кадру (WebGL); o.wave === false — без неё
+        if (view.shockwave && o.wave !== false && p >= 0.6) view.shockwave(x, y, p);
         if (p >= 0.8 && o.lines !== false) {
           const rays = [];
           const n = Math.round(7 + 3 * p);

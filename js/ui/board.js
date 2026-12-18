@@ -409,7 +409,8 @@
       this.scenes = [];
       this.cinema = true;        // режиссура боя: камера, затемнение, стоп-кадры
       // свет и эффекты: тени фигур, отражения в блестящей доске (2.5D), ореол ярких частиц, дымка вдали (2.5D)
-      this.fx = { shadows: true, reflections: true, bloom: true, haze: true };
+      // normals — рельеф фигур и доски (только WebGL)
+      this.fx = { shadows: true, reflections: true, bloom: true, haze: true, normals: true };
       this.cam = { x: 0, y: 0, z: 1, dim: 0, dx: 0, dy: 0, dr: 0, tilt: 0 };
       this.tilt = false;         // объёмный вид (2.5D)
       this._T0 = null;
@@ -517,6 +518,31 @@
     fastForward() { this.scenes.forEach(s => { if (!s.finished) s.speed = Math.max(s.speed, 8); }); }
     clearScenes() { this.scenes.forEach(s => { s.finished = true; s.particles.length = 0; s.frags.length = 0; s.effects.length = 0; }); this.scenes = []; this.clearDecals(); }
 
+    /* ----------------------------- Отрисовка: WebGL или Canvas ----------------------------- */
+    /** mode: 'webgl' — свет, тени и эффекты на видеокарте (если браузер умеет), 'canvas' — Canvas 2D. */
+    setRenderer(mode) {
+      const want = mode !== 'canvas' && !!LC.GLRenderer && !this._glFailed;
+      if (want && !this.gl) {
+        try { this.gl = new LC.GLRenderer(this); }
+        catch (e) { console.warn('WebGL недоступен, доска рисуется через Canvas 2D:', e.message || e); this.gl = null; this._glFailed = true; }
+      } else if (!want && this.gl) this._dropGL(true);
+      this.requestRender();
+    }
+    /** Сейчас рисует: 'webgl' или 'canvas'. */
+    get renderer() { return this.gl ? 'webgl' : 'canvas'; }
+    _dropGL(byUser) {
+      if (!this.gl) return;
+      try { this.gl.destroy(); } catch (e) { /* уже потерян */ }
+      this.gl = null;
+      if (!byUser) this._glFailed = true;
+    }
+    /** Ударная волна от удара в точке доски (только WebGL). */
+    shockwave(x, y, power) {
+      if (!this.gl) return;
+      this.gl.wave(x, y, power);
+      this._loop();
+    }
+
     /* ---------------------- Камера и следы на клетках ---------------------- */
     addDecal(d) {
       d.born = this.clock;
@@ -592,7 +618,7 @@
         const rest = this._camStep(Math.min(dt, 50));
         if (this.decals.length) this.decals = this.decals.filter(d => this.clock - d.born < d.life);
         this.render();
-        if (this.scenes.length || !rest || this.decals.length) requestAnimationFrame(step);
+        if (this.scenes.length || !rest || this.decals.length || (this.gl && this.gl.busy())) requestAnimationFrame(step);
         else this.running = false;
       };
       requestAnimationFrame(step);
@@ -811,11 +837,12 @@
       }
       return this._bg;
     }
-    /** Пол: клетки, подсветка, координаты, следы, возможные ходы, тени фигур (items), эффекты под фигурами. */
-    _floor(ctx, th, px, tilt, items) {
+    /** Пол: клетки, подсветка, координаты, следы, возможные ходы, тени фигур (items), эффекты под фигурами.
+     *  noBg — без клеток (WebGL кладёт их сам, с рельефом и светом). */
+    _floor(ctx, th, px, tilt, items, noBg) {
       const S = this.sq, size = this.size;
       const bgc = this._bgImage(th, px);
-      ctx.drawImage(bgc, 0, 0, size, size);
+      if (!noBg) ctx.drawImage(bgc, 0, 0, size, size);
 
       const fillSq = (sq, color, ring) => {
         const c = this.center(sq);
@@ -1000,6 +1027,16 @@
 
     render() {
       this.pending = false;
+      if (this.gl) {
+        let ok = false;
+        try { ok = this.gl.render(); }
+        catch (e) { console.error('WebGL: ошибка отрисовки, доска переходит на Canvas 2D', e); this._dropGL(); }
+        if (ok) {
+          if (this._used2d) { this._used2d = false; this.ctx.setTransform(1, 0, 0, 1, 0, 0); this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height); }
+          return;
+        }
+      }
+      this._used2d = true;
       if (this.tilt) { this._renderTilt(); return; }
       const ctx = this.ctx, S = this.sq, th = this.theme, size = this.size;
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -1324,6 +1361,7 @@
     }
   }
 
+  BoardView.K = { GROUND, FIG, FRAME, SLAB, SHADOW, PIECE_FOOT, GLOSS };
   LC.BoardView = BoardView;
   LC.THEMES = THEMES;
   LC.BoardTex = { paintSquare, background: boardBackground, kinds: Object.keys(TEX) };

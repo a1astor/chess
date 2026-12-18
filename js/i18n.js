@@ -196,6 +196,8 @@
 
     // настройки
     'st.board': 'Доска', 'st.theme': 'Тема доски', 'st.board3d': 'Объёмная доска (2.5D): перспектива, фигуры стоят на доске',
+    'st.render': 'Отрисовка', 'st.render.webgl': 'WebGL: свет, тени, отражения, свечение', 'st.render.canvas': 'Canvas: проще, для слабых устройств',
+    'st.render.fail': 'WebGL в этом браузере не заработал: доска рисуется через Canvas.',
     'st.useSetTheme': 'Использовать тему набора фигур (если есть)', 'st.coords': 'Показывать координаты',
     'st.targets': 'Показывать возможные ходы своих фигур', 'st.autoQueen': 'Автоматически превращать пешку в ферзя',
     'st.enemyMoves': 'Показывать ходы фигур соперника по щелчку', 'st.premoves': 'Ходы заранее (премувы), пока думает компьютер',
@@ -332,6 +334,8 @@
     'fantasy.desc': 'White: {w} ({wu}). Black: {b} ({bu}). Every unit has its own capture.',
 
     'st.board': 'Board', 'st.theme': 'Board theme', 'st.board3d': '2.5D board: perspective, pieces stand on the board',
+    'st.render': 'Rendering', 'st.render.webgl': 'WebGL: light, shadows, reflections, glow', 'st.render.canvas': 'Canvas: simpler, for low-end devices',
+    'st.render.fail': 'WebGL did not start in this browser, so the board is drawn with Canvas.',
     'st.useSetTheme': "Use the piece set's board theme (if any)", 'st.coords': 'Show coordinates',
     'st.targets': 'Show possible moves of your pieces', 'st.autoQueen': 'Always promote a pawn to a queen',
     'st.enemyMoves': "Show the opponent's moves when you click a piece", 'st.premoves': 'Premoves while the computer is thinking',
@@ -481,6 +485,8 @@
     'fantasy.desc': 'Weiß: {w} ({wu}). Schwarz: {b} ({bu}). Jede Einheit hat ihren eigenen Schlag.',
 
     'st.board': 'Brett', 'st.theme': 'Brettdesign', 'st.board3d': '2,5D-Brett: Perspektive, Figuren stehen auf dem Brett',
+    'st.render': 'Darstellung', 'st.render.webgl': 'WebGL: Licht, Schatten, Spiegelungen, Leuchten', 'st.render.canvas': 'Canvas: einfacher, für schwächere Geräte',
+    'st.render.fail': 'WebGL ließ sich in diesem Browser nicht starten, das Brett wird mit Canvas gezeichnet.',
     'st.useSetTheme': 'Brettdesign des Figurensets verwenden (falls vorhanden)', 'st.coords': 'Koordinaten anzeigen',
     'st.targets': 'Mögliche Züge der eigenen Figuren anzeigen', 'st.autoQueen': 'Bauern automatisch in eine Dame umwandeln',
     'st.enemyMoves': 'Züge gegnerischer Figuren per Klick anzeigen', 'st.premoves': 'Vorauszüge, während der Computer nachdenkt',

@@ -94,6 +94,7 @@
       if (!S.get('premoves')) this.clearPremoves();
       v.cinema = S.get('animCinema');
       v.setTilt(S.get('board3d'));
+      v.setRenderer(S.get('renderer'));
       LC.Sound.enabled = S.get('sound');
       LC.Sound.setVolume(S.get('volume'));
       LC.Sets.use(S.get('pieceSet'));
