@@ -543,7 +543,10 @@
       v.fallen = -1;
       if (this.ply === g.ply && this.ply > 0) {
         const st = g.status();
-        if (st.over && st.reason === 'checkmate') v.fallen = v.checkSq;
+        if (st.over && st.reason === 'checkmate') {
+          v.fallen = v.checkSq;
+          v.fallenSide = LC.Anim.fallSide(v.checkSq, pos.checkers(), pos.turnColor());
+        }
       }
       v.requestRender();
     }
@@ -654,24 +657,20 @@
       this.clearPremoves();
       if (this.view.tmode === 'pre') this.view.clearSelection();
       this.refresh();
-      const v = this.view;
+      const v = this.view, tok = this.token;
+      let dying = null;   // анимация гибели короля; баннер и музыка ждут её
       if (st.reason === 'checkmate') {
         const pos = this.game.pos;
-        const ksq = pos.kings[pos.turn === LC.WHITE ? 0 : 1];
+        const ksq = pos.kings[pos.turn === LC.WHITE ? 0 : 1], checkers = pos.checkers();
+        v.fallenSide = LC.Anim.fallSide(ksq, checkers, pos.turnColor());
         const pace = this.paceSpeed();
         if (!isFinite(pace)) { v.fallen = ksq; v.requestRender(); }   // «мгновенно»: король сразу лежит
         else {
           this.busy = true;
-          const sc = v.newScene();
-          sc.speed = pace;
-          const info = LC.pieceInfo(pos.board[ksq]);
-          const c = v.center(ksq);
-          sc.hidden.add(ksq);
-          const s = sc.addSprite({ type: info.type, color: info.color, x: c.x, y: c.y, pivotY: 0.4 });
-          const dir = info.color === 'w' ? -1 : 1;
-          sc.tween(500, (e, t) => { s.ox = Math.sin(t * 50) * 2 * (1 - t); })
-            .then(() => sc.tween(650, e => { s.rot = dir * 1.35 * e; }, 'outBounce'))
-            .then(() => { v.finishScene(sc); v.fallen = ksq; this.busy = false; v.requestRender(); });
+          dying = LC.Anim.playMate(v, ksq, { checkers, speed: pace }).then(() => {
+            if (tok !== this.token) return;   // за это время началась другая партия или ход отменён
+            v.fallen = ksq; this.busy = false; v.requestRender();
+          });
         }
       }
       const vsAI = this.players.w !== this.players.b;
@@ -681,12 +680,14 @@
         const humanWon = (st.result === '1-0') === (human === 'w');
         snd = humanWon ? 'win' : 'lose';
       } else if (st.result === '1/2-1/2') snd = 'success';
-      setTimeout(() => LC.Sound.play(snd), 300);
-      this.showBanner(st);
+      if (dying) dying.then(() => { if (tok === this.token) LC.Sound.play(snd); });
+      else setTimeout(() => LC.Sound.play(snd), 300);
+      this.showBanner(st, dying);
       if (this.mode === 'play' && this.game.ply > 0 && !this.saved) this.saveToDB(true);
     }
 
-    showBanner(st) {
+    /** Итог партии. dying — анимация гибели короля: баннер появится, когда она закончится. */
+    showBanner(st, dying) {
       const b = $('#banner'), cap = x => x.charAt(0).toUpperCase() + x.slice(1);
       b.innerHTML = '';
       const title = st.reason === 'checkmate' ? t('banner.mate', { result: resultText(st.result) }) : resultText(st.result);
@@ -698,8 +699,9 @@
       b.appendChild(el('div', { class: 'btn-row center' },
         again,
         el('button', { class: 'btn', onclick: () => this.hideBanner() }, t('ui.close'))));
-      const pace = this.paceSpeed();   // после мата баннер ждёт, пока упадёт король (≈1.1 с при ×1)
-      setTimeout(() => b.classList.remove('hidden'), st.reason === 'checkmate' && isFinite(pace) ? 100 + 1000 / pace : 200);
+      const tok = this.token, show = () => { if (tok === this.token) b.classList.remove('hidden'); };
+      if (dying) dying.then(() => setTimeout(show, 250));
+      else setTimeout(show, 200);
     }
     hideBanner() { $('#banner').classList.add('hidden'); }
 
@@ -882,6 +884,53 @@
       this.demoing = false;
       this.runClock();
       v.requestRender();
+    }
+
+    /** Демо гибели короля: ладья ставит мат по последней горизонтали. color — кто ставит мат. */
+    async demoMate(color) {
+      if (this.busy || this.thinking) return;
+      color = color || 'w';
+      this.stopAutoplay();
+      const v = this.view, tok = this.token;
+      const saved = { board: new Int8Array(v.board), lm: v.lastMove, chk: v.checkSq, fallen: v.fallen, side: v.fallenSide, arrows: v.arrows };
+      const W = color === 'w', T = LC.CH_TYPE;
+      const sq = n => LC.sqIndex(W ? n : n[0] + (9 - +n[1]));
+      const us = W ? LC.WHITE : LC.BLACK, them = W ? LC.BLACK : LC.WHITE;
+      const b = new Int8Array(128);
+      b[sq('g8')] = them | T.k; b[sq('f7')] = them | T.p; b[sq('g7')] = them | T.p; b[sq('h7')] = them | T.p;
+      b[sq('g1')] = us | T.k; b[sq('f2')] = us | T.p; b[sq('g2')] = us | T.p; b[sq('h2')] = us | T.p;
+      const from = sq('a1'), to = sq('a8'), ksq = sq('g8');
+      b[from] = us | T.r;
+      this.busy = true;
+      this.demoing = true;
+      this.pauseClock();
+      this.clearPremoves();
+      v.clearSelection();
+      v.lastMove = null; v.checkSq = -1; v.fallen = -1; v.arrows = []; v.marks.clear();
+      v.setBoard(b);
+      // демо прерывается, если за это время началась другая партия (stopAll меняет token)
+      try {
+        await sleep(250);
+        // как и демо взятий, показывается и при «мгновенно» — тогда с обычной скоростью
+        const pace = this.paceSpeed(), speed = isFinite(pace) ? pace : 1;
+        await LC.Anim.playMove(v, { from, to, piece: b[from], captured: 0, flags: 0, promo: 0 }, { speed });
+        if (tok !== this.token) return;
+        b[to] = b[from]; b[from] = 0;
+        v.setBoard(b);
+        v.lastMove = { from, to }; v.checkSq = ksq;
+        await LC.Anim.playMate(v, ksq, { checkers: [to], speed });
+        if (tok !== this.token) return;
+        v.fallen = ksq; v.fallenSide = LC.Anim.fallSide(ksq, [to], W ? 'b' : 'w');
+        v.requestRender();
+        await sleep(1600);
+        if (tok !== this.token) return;
+        v.setBoard(saved.board);
+        v.clearDecals();
+        v.lastMove = saved.lm; v.checkSq = saved.chk; v.fallen = saved.fallen; v.fallenSide = saved.side; v.arrows = saved.arrows;
+        this.busy = false;
+        this.runClock();
+        v.requestRender();
+      } finally { this.demoing = false; }
     }
 
     /* --------------------------- Отображение --------------------------- */

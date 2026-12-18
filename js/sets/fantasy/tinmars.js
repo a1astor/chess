@@ -798,7 +798,7 @@
 
   /* ------------------------------ Фракция ------------------------------ */
   K.faction({
-    id: 'tinmars', name: 'Марсиане', trim: MRED, keyCol: MGOLD,
+    id: 'tinmars', name: 'Марсиане', trim: MRED, keyCol: MGOLD, mate: T.mate,
     units: {
       p: {
         name: 'Марсианчик', scale: 0.94, draw: martian,

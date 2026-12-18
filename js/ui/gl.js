@@ -1052,13 +1052,18 @@ void main() {
     }
     _piece(it, A) {
       const v = this.view, S = v.sq, info = LC.pieceInfo(it.p), img = v.pieceImage(info.type, info.color), c = v.center(it.sq);
-      let T, rect = [-S / 2, -S / 2, S / 2, S / 2];
-      if (it.sq === v.fallen) { T = mul(tr(c.x, c.y + S * 0.4), rot(info.color === 'w' ? -1.35 : 1.35)); rect = [-S / 2, -S * 0.9, S / 2, S * 0.1]; }
+      let T, rect = [-S / 2, -S / 2, S / 2, S / 2], o;
+      if (it.sq === v.fallen) {
+        // король, получивший мат: лежит и посерел, как в конце анимации мата
+        T = mul(tr(c.x, c.y + S * 0.4), rot(v.fallenRot(info.color))); rect = [-S / 2, -S * 0.9, S / 2, S * 0.1];
+        const F = LC.Anim && LC.Anim.FALLEN;
+        if (F) o = { tint: [...rgba(F.tint).slice(0, 3), F.amount] };
+      }
       else if (it.sq === v.selected) T = tr(c.x, c.y - S * 0.06);
       else T = tr(c.x, c.y);
       const M = mul(A, T), L = this.lightBy.get(it.sq);
       if (L) this._glowAt(L, M);
-      this._lit(img, 0, M, T, rect, { emiF: L ? L.f : 1 });
+      this._lit(img, 0, M, T, rect, Object.assign({ emiF: L ? L.f : 1 }, o));
     }
     /** Спрайт анимации (как Scene.drawSprite): шлейф, ореол, картинка с оттенком и вспышкой. */
     _sprite(sc, s, A) {

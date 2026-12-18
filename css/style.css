@@ -240,6 +240,7 @@ textarea.code, input.code { width: 100%; font-family: Consolas, "Courier New", m
 .btn.danger:hover:not(:disabled) { border-color: var(--err); color: #ff9c9c; }
 .btn.small { padding: 4px 9px; font-size: 12px; }
 .btn.wide { width: 100%; }
+.btn.wide + .btn.wide { margin-top: 6px; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .btn-row.center { justify-content: center; }
 .btn-row .btn { flex: 1 1 auto; }

@@ -229,6 +229,31 @@
     stroke(c, OUT, 0.007, q => { q.moveTo(-0.158, -0.078); q.quadraticCurveTo(-0.14, -0.074, -0.124, -0.079); });
     c.restore();
   }
+  /** Мат жестяному королю: у него кончается завод — ключ на спине крутится всё медленнее и замирает,
+   *  робот с лязгом валится, из него сыплются пружинки и винтики, идёт дымок (вместо улетающей души). */
+  function mate(a) {
+    const S = a.size;
+    return LC.Anim.Defaults.mate(a, {
+      fall: 'clang',
+      windup(a, k) {
+        a.sound('winddown');
+        const pp = k.puppet;
+        if (!pp || !pp.has('key')) return null;
+        const ph0 = pp.phase;
+        return a.tween(950, e => { pp.phase = ph0 + 16 * e; }, 'outQuad');
+      },
+      afterlife(a, k, dir) {
+        const bx = k.x + dir * S * 0.32, by = k.y + S * 0.2;
+        springBurst(a, bx, by, 5);
+        a.sound('boing'); a.sound('crackle');
+        const puffs = [0, 280, 600].map(ms => a.wait(ms).then(() => {
+          a.smoke(k.x + dir * S * 0.62, k.y + S * 0.18, { count: 6, speed: 30, size: 7, colors: ['rgba(70,70,76,0.55)', 'rgba(110,110,118,0.5)'] });
+          a.sparks(bx, by - S * 0.05, { count: 6, colors: ['#ffffff', '#bfe6ff', '#ffd24a'], speed: 220, life: 260 });
+        }));
+        return a.all(puffs, a.wait(1300));
+      }
+    });
+  }
   const hemOf = (c, build, col) => K.hem(c, build, col, 0.007);
   /** Цвет ключа завода у фракции жертвы. */
   const keyCol = a => (a.vfac && a.vfac.keyCol) || C.GOLD;
@@ -260,6 +285,6 @@
     Snd.define('splat', (c, o, p, h) => { h.noise({ f0: 1400, f1: 200, sweep: 0.15, dur: 0.18, gain: 0.7 }); h.tone({ f0: 180, f1: 70, dur: 0.18, gain: 0.3, type: 'triangle' }); });
   }
 
-  K.Tin = { C, coil, drawCoil, star, gear, windKey, bellows, claw, antenna, wheel, band, pop, screws, faceDown, springBurst, leavePad, keyCol, horse };
+  K.Tin = { C, coil, drawCoil, star, gear, windKey, bellows, claw, antenna, wheel, band, pop, screws, faceDown, springBurst, leavePad, keyCol, horse, mate };
   defineSounds();
 })(typeof window !== 'undefined' ? window : globalThis);

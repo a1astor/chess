@@ -1,7 +1,8 @@
 /* ==========================================================================
  *  Звуки, синтезируемые через WebAudio (без файлов).
  *  Имена: move, capture, hit, thud, whoosh, slash, boom, zap, laser, magic,
- *         shatter, spark, check, error, success, win, lose, click
+ *         shatter, spark, check, error, success, win, lose, click,
+ *         heartbeat, knell, soul (мат: стук сердца, погребальный колокол, душа)
  *  Свой звук: LC.Sound.define('имя', (ctx, out, opts) => { ... })
  * ========================================================================== */
 (function (root) {
@@ -92,7 +93,23 @@
     error: (c, o) => tone(c, o, { f0: 170, dur: 0.18, gain: 0.12, type: 'square' }),
     success: (c, o) => [784, 988, 1175, 1568].forEach((f, i) => tone(c, o, { f0: f, dur: 0.25, gain: 0.1, type: 'triangle', delay: i * 0.07 })),
     win: (c, o) => [523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(c, o, { f0: f, dur: i === 5 ? 0.6 : 0.18, gain: 0.12, type: 'triangle', delay: i * 0.13 })),
-    lose: (c, o) => [392, 349, 311, 262].forEach((f, i) => tone(c, o, { f0: f, dur: 0.3, gain: 0.1, type: 'triangle', delay: i * 0.18 }))
+    lose: (c, o) => [392, 349, 311, 262].forEach((f, i) => tone(c, o, { f0: f, dur: 0.3, gain: 0.1, type: 'triangle', delay: i * 0.18 })),
+    // мат: стук сердца («тук-тук»), погребальный колокол (низкий гул с негармоническими обертонами
+    // и долгим затуханием) и вздох улетающей души
+    heartbeat: (c, o) => {
+      tone(c, o, { f0: 64, f1: 42, dur: 0.16, gain: 0.6 }); noise(c, o, { f0: 170, dur: 0.09, gain: 0.3 });
+      tone(c, o, { f0: 58, f1: 38, dur: 0.2, gain: 0.45, delay: 0.21 }); noise(c, o, { f0: 150, dur: 0.11, gain: 0.22, delay: 0.21 });
+    },
+    knell: (c, o) => {
+      [[0.5, 0.12, 3.4], [1, 0.16, 2.8], [1.19, 0.08, 2.2], [1.5, 0.055, 1.7], [2, 0.07, 1.9], [2.52, 0.03, 1.3], [3.01, 0.022, 1.0]]
+        .forEach(([k, g, d]) => tone(c, o, { f0: 147 * k, dur: d, gain: g, attack: 0.004 }));
+      noise(c, o, { filter: 'bandpass', f0: 1700, dur: 0.06, gain: 0.14, q: 3 });
+    },
+    soul: (c, o) => {
+      noise(c, o, { filter: 'bandpass', f0: 420, f1: 2600, sweep: 1.3, dur: 1.3, attack: 0.35, gain: 0.16, q: 5 });
+      tone(c, o, { f0: 523, f1: 1046, sweep: 1.4, dur: 1.4, gain: 0.025, attack: 0.4 });
+      tone(c, o, { f0: 659, f1: 1318, sweep: 1.4, dur: 1.4, gain: 0.02, attack: 0.5 });
+    }
   };
 
   const Sound = {

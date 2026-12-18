@@ -50,4 +50,15 @@ const expect = (what, got, exp) => { const pass = got === exp; ok = ok && pass; 
   const p = new Position('8/4P3/8/8/8/8/8/k6K w - - 0 1');
   expect('превращение заранее — в ферзя', Premove.promo(p.board, I('e7'), I('e8')), 5);
 }
+// Кто шахует короля (для анимации мата)
+{
+  const mate = new Position('r1bqkb1r/pppp1Qpp/2n2n2/4p3/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 0 4');   // детский мат
+  expect('детский мат: шахует ферзь f7', names(mate.checkers()), 'f7');
+  const dbl = new Position('4k3/8/8/1B6/8/8/8/4R1K1 b - - 0 1');
+  expect('двойной шах: ладья e1 и слон b5', names(dbl.checkers()), 'b5 e1');
+  const pn = new Position('8/8/8/3k4/2P2N2/8/8/6K1 b - - 0 1');
+  expect('шах пешкой и конём', names(pn.checkers()), 'c4 f4');
+  const blocked = new Position('4k3/4p3/8/8/8/8/8/4R1K1 b - - 0 1');
+  expect('закрытая линия — шаха нет', names(blocked.checkers()), '');
+}
 process.exit(ok ? 0 : 1);

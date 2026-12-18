@@ -155,6 +155,29 @@
       return false;
     }
 
+    /** Клетки фигур цвета by, которые бьют клетку sq (например, кто шахует короля). */
+    attackers(sq, by) {
+      const b = this.board, out = [];
+      let t;
+      const pw = by | PAWN;
+      for (const d of by === WHITE ? [-15, -17] : [15, 17]) { t = sq + d; if (!(t & 0x88) && b[t] === pw) out.push(t); }
+      const kn = by | KNIGHT, kg = by | KING;
+      for (let i = 0; i < 8; i++) {
+        t = sq + N_OFF[i]; if (!(t & 0x88) && b[t] === kn) out.push(t);
+        t = sq + K_OFF[i]; if (!(t & 0x88) && b[t] === kg) out.push(t);
+      }
+      const bi = by | BISHOP, ro = by | ROOK, qu = by | QUEEN;
+      for (let i = 0; i < 4; i++) {
+        let d = B_OFF[i]; t = sq + d;
+        while (!(t & 0x88)) { const p = b[t]; if (p) { if (p === bi || p === qu) out.push(t); break; } t += d; }
+        d = R_OFF[i]; t = sq + d;
+        while (!(t & 0x88)) { const p = b[t]; if (p) { if (p === ro || p === qu) out.push(t); break; } t += d; }
+      }
+      return out;
+    }
+    /** Клетки фигур, которые шахуют короля стороны, чья очередь. */
+    checkers() { return this.attackers(this.kings[this.turn === WHITE ? 0 : 1], this.turn ^ 24); }
+
     inCheck(color) {
       const c = color || this.turn;
       return this.attacked(this.kings[c === WHITE ? 0 : 1], c ^ 24);

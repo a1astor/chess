@@ -1063,6 +1063,16 @@
         if (K.puppets) { puppet(a, a.attacker); puppet(a, a.rook); }
         try { await LC.Sets.moveFor(classic())(a); } finally { unpuppet(a.attacker); unpuppet(a.rook); }
       },
+      // мат: король-кукла падает, взмахнув руками, обмякает и перестаёт дышать.
+      // Фракция короля может задать свою гибель (mate) или только цвет души (soul).
+      mate: wrap(async a => {
+        prepare(a);
+        if (K.puppets) puppet(a, a.victim);
+        try {
+          const own = a.vfac && a.vfac.mate;
+          await (own ? own(a, K) : LC.Anim.Defaults.mate(a, { soul: a.vfac && a.vfac.soul }));
+        } finally { unpuppet(a.victim); }
+      }),
       boardTheme: def.boardTheme
     });
   }
@@ -1478,14 +1488,15 @@
       for (const n in A) { const q = A[n]; q.r = 0; q.x = 0; q.y = 0; q.sx = 1; q.sy = 1; }
       const B = n => A[n] || TMP;
       const t = this.t, w = this.walkW, wa = this.airW, f = this.fwd, ph = this.phase, sw = Math.sin(ph);
-      // дыхание и лёгкое покачивание
-      const br = Math.sin(t / 1700 * PI * 2);
+      // дыхание и лёгкое покачивание; life — 1 у живого, 0 — замер (король после мата)
+      const L = this.life === undefined ? 1 : this.life;
+      const br = Math.sin(t / 1700 * PI * 2) * L;
       B('body').sy *= 1 + 0.012 * br;
       B('mount').sy *= 1 + 0.01 * br;
-      B('head').r += 0.03 * Math.sin(t / 1300 * PI * 2 + 1);
-      B('armB').r += 0.05 * Math.sin(t / 1500 * PI * 2 + 2);
-      B('armF').r += 0.03 * Math.sin(t / 1700 * PI * 2 + 3);
-      B('mhead').r += 0.04 * Math.sin(t / 1100 * PI * 2);
+      B('head').r += 0.03 * Math.sin(t / 1300 * PI * 2 + 1) * L;
+      B('armB').r += 0.05 * Math.sin(t / 1500 * PI * 2 + 2) * L;
+      B('armF').r += 0.03 * Math.sin(t / 1700 * PI * 2 + 3) * L;
+      B('mhead').r += 0.04 * Math.sin(t / 1100 * PI * 2) * L;
       switch (this.gait) {
         case 'walk': {
           B('legF').y -= 0.036 * Math.max(0, sw) * w; B('legF').r += 0.28 * sw * w * f;
