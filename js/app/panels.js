@@ -410,7 +410,9 @@
       const cur = LC.Sets.current();
       LC.Sets.list().forEach(s => {
         const anims = [];
-        LC.Sets.TYPES.forEach(type => {
+        // значки «своя / унаследована» — только у наборов с анимациями взятия по фигурам (у «Классики» их нет)
+        const animated = LC.Sets.chain(s).some(x => LC.Sets.TYPES.some(type => x.captures && x.captures[type]));
+        if (animated) LC.Sets.TYPES.forEach(type => {
           const own = s.captures && s.captures[type];
           anims.push(el('span', { class: 'anim-chip' + (own ? ' own' : ''), title: t(own ? 'sets.own' : 'sets.inherited') }, typeName(type)));
         });
@@ -418,7 +420,7 @@
           this.preview(s),
           el('div', { class: 'set-name' }, setName(s), s.extends ? el('span', { class: 'muted small' }, ' ← ' + setName(LC.Sets.get(s.extends) || { id: s.extends, name: s.extends })) : null),
           setDesc(s) ? el('div', { class: 'muted small' }, setDesc(s)) : null,
-          el('div', { class: 'anim-chips' }, anims),
+          anims.length ? el('div', { class: 'anim-chips' }, anims) : null,
           s.user ? el('button', { class: 'btn small danger', onclick: e => { e.stopPropagation(); this.removeUserSet(s); } }, t('sets.remove')) : null));
       });
       const btns = $('#demoBtns');

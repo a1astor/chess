@@ -352,9 +352,7 @@
 
     // наборы фигур, фракции и юниты
     'set.classic.name': 'Classic',
-    'set.classic.desc': 'Pawn: spear, knight: leap, bishop: ray of light, rook: cannon, queen: whirlwind, king: sword.',
-    'set.neon.name': 'Neon',
-    'set.neon.desc': 'Glowing pieces. Pawn: laser, bishop: lightning, rook: rocket; the other animations come from “Classic”.',
+    'set.classic.desc': 'Ordinary pieces without capture animations: a piece simply takes the square.',
     'set.humans-orcs.name': 'Humans vs. Orcs', 'set.elves-undead.name': 'Elves vs. Undead', 'set.tin-toys.name': 'Wind-up Tin Toys',
     'faction.tinpatrol': 'Star Patrol', 'faction.tinmars': 'Martians',
     'unit.tinpatrol.p': 'Wind-up Trooper', 'unit.tinpatrol.n': 'Pogo Bot', 'unit.tinpatrol.b': 'Ray Gunner', 'unit.tinpatrol.r': 'Tin Tank', 'unit.tinpatrol.q': 'Rocket Bot', 'unit.tinpatrol.k': 'Commander Bot',
@@ -502,9 +500,7 @@
     'theme.wood': 'Holz', 'theme.green': 'Turnier', 'theme.blue': 'Eis', 'theme.stone': 'Stein', 'theme.night': 'Nacht',
 
     'set.classic.name': 'Klassisch',
-    'set.classic.desc': 'Bauer: Speer, Springer: Sprung, Läufer: Lichtstrahl, Turm: Kanone, Dame: Wirbelwind, König: Schwert.',
-    'set.neon.name': 'Neon',
-    'set.neon.desc': 'Leuchtende Figuren. Bauer: Laser, Läufer: Blitz, Turm: Rakete; die übrigen Animationen stammen aus „Klassisch“.',
+    'set.classic.desc': 'Normale Figuren ohne Schlaganimationen: Die Figur zieht einfach auf das Feld.',
     'set.humans-orcs.name': 'Menschen gegen Orks', 'set.elves-undead.name': 'Elfen gegen Untote', 'set.tin-toys.name': 'Blechroboter zum Aufziehen',
     'faction.tinpatrol': 'Sternenpatrouille', 'faction.tinmars': 'Marsianer',
     'unit.tinpatrol.p': 'Aufzieh-Soldat', 'unit.tinpatrol.n': 'Hüpfroboter', 'unit.tinpatrol.b': 'Strahlenschütze', 'unit.tinpatrol.r': 'Blechpanzer', 'unit.tinpatrol.q': 'Raketenroboter', 'unit.tinpatrol.k': 'Kommandoroboter',
