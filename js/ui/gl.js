@@ -48,6 +48,11 @@ uniform vec4 u_dim;
 uniform float u_S;
 uniform vec4 u_haze;
 uniform float u_bufH;
+// освещение (день, вечер, ночь): рассеянный, основной и контровой свет, сила бликов и свечения
+uniform vec3 u_amb; uniform vec3 u_key; uniform vec3 u_rimC;
+uniform float u_specK; uniform float u_emiK;
+uniform vec3 u_eye; // где зритель над доской: x, y и высота (блики смещаются, когда фигура идёт по доске)
+vec3 viewDir(vec2 b) { return normalize(vec3((u_eye.xy - b) / u_eye.z, 1.0)); }
 /* Свет от ярких эффектов в точке доски b: цвет, направление (откуда ярче) и блик. */
 vec3 dynLight(vec2 b, vec3 N, float gloss, out float spec) {
   vec2 uv = (b - u_lmR.xy) * u_lmR.zw;
@@ -76,10 +81,12 @@ vec3 finish(vec3 c, float a, vec2 b) {
   const FS = {
     /* Слой-холст как есть; mode 1 — только яркое (источники света и свечения). */
     tex: HEAD + `
-uniform sampler2D u_t; uniform float u_a; uniform int u_mode;
+uniform sampler2D u_t; uniform float u_a; uniform int u_mode; uniform vec3 u_mul;
 void main() {
   vec4 c = texture(u_t, v_uv);
   if (u_mode == 1) c *= smoothstep(0.5, 0.92, lum(c.rgb / max(c.a, 0.004)));
+  // mode 2 — в сумерках и ночью темнеет всё, кроме яркого и насыщенного (огонь, магия, стрелки)
+  if (u_mode == 2 && c.a > 0.003) { vec3 al = c.rgb / c.a; c.rgb *= mix(u_mul, vec3(1.0), smoothstep(0.6, 0.95, max(al.r, max(al.g, al.b)))); }
   o = c * u_a;
 }`,
     /* Силуэт для теней: у опоры резкий, к голове размытый. */
@@ -122,7 +129,7 @@ void main() {
     floor: HEAD + LIGHT + `
 uniform sampler2D u_bg; uniform sampler2D u_fr; uniform sampler2D u_ov; uniform sampler2D u_sh;
 uniform float u_n; uniform vec2 u_bgPx; uniform float u_bump; uniform float u_gloss;
-uniform vec4 u_frR; uniform float u_frOn; uniform vec4 u_ovR; uniform vec4 u_shR; uniform float u_shOn;
+uniform vec4 u_frR; uniform float u_frOn; uniform vec4 u_ovR; uniform vec4 u_shR; uniform float u_shOn; uniform float u_shK;
 void main() {
   vec2 b = v_b;
   vec3 col = vec3(0.0); float a = 0.0; float gloss = 0.0;
@@ -138,37 +145,57 @@ void main() {
     if (fu.x >= 0.0 && fu.y >= 0.0 && fu.x <= 1.0 && fu.y <= 1.0) { vec4 f = texture(u_fr, fu); col = f.rgb; a = f.a; gloss = 0.35; }
   }
   float sh = 1.0 + 0.5 * dot(N.xy / max(N.z, 0.2), u_L.xy);
-  float sp = pow(max(dot(N, normalize(u_L + vec3(0.0, 0.0, 1.0))), 0.0), 50.0) * gloss * 0.7;
-  col = col * sh + sp * a;
+  float sp = pow(max(dot(N, normalize(u_L + viewDir(b))), 0.0), 50.0) * gloss * 0.7 * u_specK;
+  vec3 alb = col;
+  col = col * (u_amb + u_key * sh) + sp * u_key * a;
   vec4 ov = texture(u_ov, (b - u_ovR.xy) * u_ovR.zw);
   col = ov.rgb + col * (1.0 - ov.a); a = ov.a + a * (1.0 - ov.a);
-  if (u_shOn > 0.0) col *= 1.0 - texture(u_sh, (b - u_shR.xy) * u_shR.zw).a;
-  if (u_lmK > 0.0) { float s2; vec3 L = dynLight(b, N, gloss + 0.15, s2); col += col * L * 1.4 + L * 0.22 * a + vec3(s2) * a; }
+  if (u_shOn > 0.0) col *= 1.0 - texture(u_sh, (b - u_shR.xy) * u_shR.zw).a * u_shK;
+  // свет эффектов и факелов ложится на собственный цвет клетки (ночью он заметнее всего)
+  if (u_lmK > 0.0) { float s2; vec3 L = dynLight(b, N, gloss + 0.15, s2); col += alb * (1.0 - ov.a) * L * 1.4 + L * 0.22 * a + vec3(s2) * a; }
   o = vec4(finish(col, a, b), a);
 }`,
-    /* Фигура или спрайт: свет с рельефом; mode 1 — отражение, 2 — ореол (s.glow), 3 — без света (шлейф). */
+    /* Фигура или спрайт: свет с рельефом и материалом; mode 1 — отражение, 2 — ореол (s.glow), 3 — без света (шлейф). */
     sprite: HEAD + LIGHT + `
-uniform sampler2D u_t; uniform sampler2D u_nm;
+uniform sampler2D u_t; uniform sampler2D u_nm; uniform sampler2D u_mt;
 uniform float u_a; uniform float u_lod; uniform vec4 u_tint; uniform float u_flash;
 uniform int u_mode; uniform vec4 u_glow; uniform float u_hasN;
+uniform float u_hasM; uniform vec3 u_mdef; uniform float u_fxk; uniform float u_emiF;
 uniform mat3 u_inv; uniform float u_n; uniform float u_dpr; uniform vec2 u_refl;
+/* Материал точки: x — сила блика, y — гладкость, z — свечение (из карты материалов набора). */
+vec3 material(vec4 c) {
+  if (u_hasM > 0.0) {
+    vec4 m = texture(u_mt, v_uv, u_lod);
+    return mix(vec3(0.0, 0.2, 0.0), m.rgb / max(m.a, 0.004), clamp(m.a / max(c.a, 0.004), 0.0, 1.0));
+  }
+  vec3 M = u_mdef;
+  // эффекты без карты: яркое и насыщенное светится само
+  if (u_fxk > 0.0) { vec3 al = c.rgb / c.a; M.z = max(M.z, u_fxk * smoothstep(0.6, 0.95, max(al.r, max(al.g, al.b)))); }
+  return M;
+}
 void main() {
   if (u_mode == 2) { o = vec4(u_glow.rgb, 1.0) * texture(u_t, v_uv, u_lod).a * u_glow.a * u_a; return; }
   vec4 c = texture(u_t, v_uv, u_lod);
   if (c.a < 0.003) discard;
   if (u_tint.a > 0.0) c.rgb = mix(c.rgb, u_tint.rgb * c.a, u_tint.a);
-  if (u_mode == 0 && u_hasN > 0.0) {
-    vec3 N = normalize(texture(u_nm, v_uv).xyz * 2.0 - 1.0);
+  if (u_mode == 3) { o = vec4(finish(c.rgb * (u_amb + u_key), c.a, v_b), c.a) * u_a; return; }
+  vec3 own = c.rgb, M = material(c);
+  if (u_mode == 0) {
+    vec3 N = u_hasN > 0.0 ? normalize(texture(u_nm, v_uv).xyz * 2.0 - 1.0) : vec3(0.0, 0.0, 1.0);
     vec3 alb = c.rgb / c.a;
-    float sh = 1.0 + 0.5 * (max(dot(N, u_L), -0.25) - u_L.z);
-    float mx = max(alb.r, max(alb.g, alb.b)), mn = min(alb.r, min(alb.g, alb.b));
-    float metal = (1.0 - (mx - mn) / max(mx, 0.05)) * mx;
-    float sp = pow(max(dot(N, normalize(u_L + vec3(0.0, 0.0, 1.0))), 0.0), 34.0) * (0.06 + 0.42 * metal);
+    float metal = smoothstep(0.55, 0.95, M.x);
+    float shade = 1.0 + 0.5 * (max(dot(N, u_L), -0.25) - u_L.z);
+    // блик: узкий и яркий у гладкого, у металла — цвета металла
+    float sp = pow(max(dot(N, normalize(u_L + viewDir(v_b))), 0.0), mix(12.0, 90.0, M.y)) * M.x * (0.3 + 0.7 * M.y) * u_specK;
+    vec3 spc = mix(vec3(1.0), min(alb * 1.7 + 0.1, vec3(1.0)), metal) * sp;
+    // контровой свет по краю (сзади-справа): ярче у гладкого и металла, слабее у ткани и меха
     vec2 nd = N.xy / max(length(N.xy), 0.001);
-    float rim = pow(1.0 - N.z, 2.0) * max(dot(nd, vec2(0.62, -0.78)), 0.0) * 0.2;
-    c.rgb = c.rgb * sh + (sp + rim * vec3(0.75, 0.85, 1.0)) * c.a;
-    if (u_lmK > 0.0) { float s2; vec3 L = dynLight(v_b, N, 0.25 + metal, s2); c.rgb += c.rgb * L * 1.4 + L * 0.12 * c.a + s2 * c.a; }
-  }
+    float rim = pow(1.0 - N.z, 2.0) * max(dot(nd, vec2(0.62, -0.78)), 0.0) * (0.45 + 0.8 * max(M.y, M.x * 0.8));
+    c.rgb = c.rgb * (u_amb + u_key * shade) + (spc * u_key + rim * u_rimC) * c.a;
+    if (u_lmK > 0.0) { float s2; vec3 L = dynLight(v_b, N, 0.15 + M.x * M.y, s2); c.rgb += own * L * 1.4 + L * 0.12 * c.a + s2 * c.a; }
+  } else c.rgb *= u_amb + u_key;
+  // светящиеся детали (факелы, руны, глаза): свой цвет при любом свете, ночью ярче
+  c.rgb = mix(c.rgb, own * (1.0 + 0.4 * u_emiK) * u_emiF, clamp(M.z, 0.0, 1.0));
   if (u_flash > 0.0) c.rgb = mix(c.rgb, vec3(c.a), u_flash);
   if (u_mode == 1) {
     vec2 P = vec2(gl_FragCoord.x, u_bufH - gl_FragCoord.y) / u_dpr;
@@ -327,6 +354,16 @@ void main() {
   // рельеф текстуры доски: сила на клетку
   const BUMP = { wood: 0.035, stone: 0.05, marble: 0.018, plain: 0.01 };
   const WAVE_MS = 520;
+  // материал фигуры без карты: [блик, гладкость, свечение]
+  const DEF_MAT = [0.2, 0.35, 0];
+  /* Освещение: amb — рассеянный свет, key — основной (сверху-слева), rim — контровой (сзади-справа),
+   * spec — сила бликов, emi — как сильно светящиеся детали фигур светят вокруг, sh — плотность теней. */
+  const MOODS = {
+    day: { amb: [0, 0, 0], key: [1, 1, 1], rim: [0.2, 0.22, 0.26], spec: 1.3, emi: 0, sh: 1 },
+    dusk: { amb: [0.13, 0.12, 0.17], key: [0.86, 0.72, 0.58], rim: [0.55, 0.36, 0.18], spec: 1.15, emi: 0.6, sh: 0.9 },
+    night: { amb: [0.08, 0.09, 0.15], key: [0.25, 0.31, 0.49], rim: [0.24, 0.32, 0.58], spec: 0.8, emi: 1, sh: 0.45 }
+  };
+  for (const k in MOODS) { const m = MOODS[k]; m.mul = m.amb.map((x, i) => x + m.key[i]); m.id = k; }
 
   class GLRenderer {
     static supported() {
@@ -348,6 +385,10 @@ void main() {
       this._onRestored = () => { this.lost = false; this._init(); this.view.requestRender(); };
       c.addEventListener('webglcontextlost', this._onLost);
       c.addEventListener('webglcontextrestored', this._onRestored);
+      // мерцание огня в свёрнутой вкладке не нужно; вернулись — кадр заново
+      this._onVis = () => { if (!document.hidden) this.view.requestRender(); };
+      document.addEventListener('visibilitychange', this._onVis);
+      this.lights = []; this.glows = []; this.lightBy = new Map();
       try { this._init(); } catch (e) { this.destroy(); throw e; }
     }
 
@@ -355,6 +396,8 @@ void main() {
       const c = this.canvas;
       c.removeEventListener('webglcontextlost', this._onLost);
       c.removeEventListener('webglcontextrestored', this._onRestored);
+      document.removeEventListener('visibilitychange', this._onVis);
+      clearTimeout(this._tick);
       const ext = this.gl && this.gl.getExtension('WEBGL_lose_context');
       if (ext) ext.loseContext();
       c.remove();
@@ -558,6 +601,7 @@ void main() {
       const V = F.V, cw = F.c.width, ch = F.c.height, t = this._texOf(F.c, this.frame, false);
       const p = this._use('tex');
       this._bind(p, 'u_t', 0, t.t); this._u1(p, 'u_a', alpha); this._ui(p, 'u_mode', mode);
+      this._u3(p, 'u_mul', ...this.mood.mul);
       const bc = [[V.x0, V.y0], [V.x1, V.y0], [V.x1, V.y1], [V.x0, V.y1]];
       const uv = [[0, 0], [F.w / cw, 0], [F.w / cw, F.h / ch], [0, F.h / ch]];
       this._quad(bc.map(q => H ? hp(H, q[0], q[1]) : q), uv, bc);
@@ -584,6 +628,9 @@ void main() {
       const W = v.W || n, Hc = v.H || n;
       this.css = [cw / dpr, ch / dpr];
       const fx = v.fx, K = LC.BoardView.K;
+      const mood = this.mood = MOODS[v.lightMood] || MOODS.day;
+      this.moodDim = mood !== MOODS.day;
+      this.glows = [];
 
       /* камера и пол: H — доска → экран (с перспективой), cam — 2×3 для фигур */
       const sh = v._shake(), cam0 = v.cam, cz = cam0.z * (1 + v.camPunch);
@@ -639,6 +686,8 @@ void main() {
       /* 2. тени фигур и свет от эффектов — в координатах доски */
       const shadowOn = fx.shadows !== false;
       if (shadowOn) this._shadowPass(items, tilt);
+      this.lights = this._lights(items, tilt);
+      this.lightBy = new Map(this.lights.map(L => [L.key, L]));
       this._lightPass(OV, AD, bright);
 
       /* 3. сцена */
@@ -646,7 +695,7 @@ void main() {
       this.sceneNdc = [2 / this.css[0], -2 / this.css[1], -1, 1];
       this._target(scene, this.sceneNdc);
       if (tilt) gl.clearColor(0, 0, 0, 0);
-      else { const f = rgba(th.frame); gl.clearColor(f[0], f[1], f[2], 1); }
+      else { const f = rgba(th.frame), m = mood.mul; gl.clearColor(f[0] * m[0], f[1] * m[1], f[2] * m[2], 1); }
       gl.clear(gl.COLOR_BUFFER_BIT);
       this._blend('over');
       this.dim = cam0.dim > 0.01 ? [cam0.dx, cam0.dy, cam0.dr, 0.58 * cam0.dim] : [0, 0, 0, 0];
@@ -661,15 +710,21 @@ void main() {
       this._items(items, tilt);
       this._target(scene, this.sceneNdc);
       this._blend('over');
-      if (OV) this._layer(OV, 0, 1, H);
+      if (OV) this._layer(OV, this.moodDim ? 2 : 0, 1, H);
       if (bright) { this._blend('add'); this._layer(AD, 0, 1, H); this._blend('over'); }
       if (tilt && v.scenes.length) this._anchoredGroups();
       this._drag(tilt);
 
       /* 4. свечение и итог */
-      const bloom = fx.bloom !== false && (bright || OV) ? this._bloom(OV, AD, bright, H) : null;
+      const bloom = fx.bloom !== false && (bright || OV || this.glows.length) ? this._bloom(OV, AD, bright, H) : null;
       this._post(scene, bloom);
+      // огонь мерцает: кадр примерно 12 раз в секунду, пока горят факелы (в свёрнутой вкладке — нет)
+      if (this.lights.some(L => L.live)) this._tickLater();
       return true;
+    }
+    _tickLater() {
+      if (this._tick || document.hidden) return;
+      this._tick = setTimeout(() => { this._tick = 0; if (!this.lost && !this.view.running) this.view.requestRender(); }, 83);
     }
 
     /* ------------------------------ Тени ------------------------------ */
@@ -718,11 +773,82 @@ void main() {
     }
     _liveVer(s) { return s && s.puppet && !s.image ? s.puppet.drawn : 0; }
 
+    /* --------------------- Светящиеся детали фигур --------------------- */
+    /** Где на картинке фигуры светящиеся детали (по карте материалов), их цвет и сколько их. */
+    _emission(cv) {
+      if (!this.emi) this.emi = new WeakMap();
+      let e = this.emi.get(cv);
+      if (e !== undefined) return e;
+      e = null;
+      const mc = LC.Sets.materialOf(cv);
+      if (mc) {
+        const N = 24;
+        if (!this._ec) { const c = document.createElement('canvas'); c.width = c.height = N; this._ec = c.getContext('2d', { willReadFrequently: true }); }
+        const g = this._ec;
+        const read = src => { g.clearRect(0, 0, N, N); g.drawImage(src, 0, 0, N, N); return g.getImageData(0, 0, N, N).data; };
+        const m = read(mc), c = read(cv);
+        let W = 0, X = 0, Y = 0, R = 0, G = 0, B = 0;
+        for (let i = 0; i < N * N; i++) {
+          const w = (m[i * 4 + 2] / 255) * (m[i * 4 + 3] / 255);
+          if (w < 0.03) continue;
+          X += (i % N + 0.5) * w; Y += (Math.floor(i / N) + 0.5) * w; W += w;
+          R += c[i * 4] * w; G += c[i * 4 + 1] * w; B += c[i * 4 + 2] * w;
+        }
+        if (W > 0.15) {
+          const mx = Math.max(R, G, B) || 1, col = [R / mx, G / mx, B / mx];
+          // огонь (жёлтое, оранжевое, красное) мерцает, магия — медленно дышит
+          e = { x: X / W / N, y: Y / W / N, p: W / (N * N), col, fire: col[1] < 0.95 && col[2] < 0.62 };
+        }
+      }
+      this.emi.set(cv, e);
+      return e;
+    }
+    /** Источники света от светящихся деталей фигур (в сумерках и ночью). */
+    _lights(items, tilt) {
+      const v = this.view, S = v.sq, K = LC.BoardView.K, m = this.mood, out = [];
+      if (!(m.emi > 0) || v.fx.lights === false) return out;
+      const t = performance.now() / 1000;
+      for (const it of items) {
+        let img, x, y, foot, kx = 1, ky = 1, a = 1, seed, key;
+        if (it.s) {
+          const s = it.s;
+          if (!s.visible || s.alpha < 0.05 || s.draw || !s.type || !s.color) continue;
+          img = v.pieceImage(s.type, s.color);
+          x = s.x + s.ox; y = s.y - s.z + s.oy; foot = s.y + K.GROUND * S;
+          kx = s.sx * s.scale; ky = s.sy * s.scale; a = clamp(s.alpha, 0, 1);
+          seed = s._ls || (s._ls = Math.random() * 100); key = s;
+        } else {
+          if (it.sq === v.fallen) continue;
+          const info = LC.pieceInfo(it.p), c = v.center(it.sq);
+          img = v.pieceImage(info.type, info.color);
+          x = c.x; y = c.y; foot = c.y + K.GROUND * S; seed = it.sq * 1.37; key = it.sq;
+        }
+        const e = this._emission(img);
+        if (!e) continue;
+        const live = v.fx.flicker !== false;
+        const f = !live ? 1 : e.fire
+          ? 0.84 + 0.09 * Math.sin(t * 9.7 + seed) + 0.05 * Math.sin(t * 23.3 + seed * 2.1) + 0.03 * Math.sin(t * 41 + seed * 0.7)
+          : 0.93 + 0.07 * Math.sin(t * 2.1 + seed);
+        // сила света — по площади светящегося (глазки светят чуть-чуть, посох и призрак — сильно)
+        const k = (1 - Math.exp(-e.p * 45)) * a;
+        if (k < 0.02) continue;
+        out.push({ key, e, f, k, live,
+          bx: x + (e.x - 0.5) * S * kx, by: tilt ? foot : y + (e.y - 0.5) * S * ky,
+          r: S * (0.8 + 1.5 * k) });
+      }
+      return out;
+    }
+    /** Ореол светящихся деталей для свечения (точка рисунка → экран через M). */
+    _glowAt(L, M) {
+      const S = this.view.sq, z = Math.hypot(M[0], M[1]);
+      this.glows.push({ p: ap(M, (L.e.x - 0.5) * S, (L.e.y - 0.5) * S), r: S * z * (0.18 + 0.35 * L.k), c: L.e.col, I: Math.min(1, 0.25 + L.k) * L.f });
+    }
+
     /* --------------------------- Свет от эффектов --------------------------- */
     _lightPass(OV, AD, bright) {
       const v = this.view, S = v.sq, n = v.size, gl = this.gl;
-      const check = v.checkSq >= 0;
-      this.lmOn = !!(OV || bright || check);
+      const check = v.checkSq >= 0, lights = this.lights;
+      this.lmOn = !!(OV || bright || check || lights.length);
       if (!this.lmOn) return;
       const R = this.lmR = [-S * 2, -S * 2, n + S * 2, n + S * 2];
       const N = 192, A = this._rt('lmA', N, N, false, true), B = this._rt('lmB', N, N, false, true);
@@ -737,6 +863,15 @@ void main() {
         const c = v.center(v.checkSq), r = S * 1.5, p = this._use('blob');
         this._u4(p, 'u_c', 0.55, 0.06, 0.04, 0.55);
         this._rect(tr(c.x, c.y), [-r, -r, r, r]);
+      }
+      // факелы, руны, лампочки: пятно света вокруг фигуры
+      if (lights.length) {
+        const p = this._use('blob'), gain = (this.hdr ? 1.6 : 1) * this.mood.emi;
+        for (const L of lights) {
+          const I = L.k * L.f * gain, c = L.e.col;
+          this._u4(p, 'u_c', c[0] * I, c[1] * I, c[2] * I, I);
+          this._rect(tr(L.bx, L.by), [-L.r, -L.r, L.r, L.r]);
+        }
       }
       this._blend('none');
       const st = S * 0.3 * N / (R[2] - R[0]);
@@ -759,6 +894,10 @@ void main() {
       this._u1(p, 'u_S', v.sq);
       this._u4(p, 'u_haze', ...this.haze);
       this._u1(p, 'u_bufH', this.canvas.height);
+      const m = this.mood, n = v.size;
+      this._u3(p, 'u_amb', ...m.amb); this._u3(p, 'u_key', ...m.key); this._u3(p, 'u_rimC', ...m.rim);
+      this._u1(p, 'u_specK', m.spec); this._u1(p, 'u_emiK', m.emi);
+      this._u3(p, 'u_eye', n / 2, v.tilt ? n * 1.5 : n / 2, n * 1.2);
     }
 
     /* ------------------------------ Пол ------------------------------ */
@@ -786,6 +925,7 @@ void main() {
       const R = this.shR || [0, 0, 1, 1];
       this._u4(p, 'u_shR', R[0], R[1], 1 / (R[2] - R[0]), 1 / (R[3] - R[1]));
       this._u1(p, 'u_shOn', shadowOn ? 1 : 0);
+      this._u1(p, 'u_shK', this.mood.sh);
       if (tilt) {
         const fr = this._frameCanvas(th);
         this._bind(p, 'u_fr', 1, this._texOf(fr.c, 0, true).t);
@@ -819,7 +959,8 @@ void main() {
       const sy = S * 0.2;
       // тень: размытый четырёхугольник ниже доски
       this._poly([C(a, sy), C(b, sy), C(c, T + sy), C(d, T + sy)], S * 0.3 * z, [0, 0, 0, 0.6], [0, 0, 0, 0.6], [0, 0, 0, 0.6], 0, 1);
-      const fr = rgba(th.frame), sh = k => { const m = x => k >= 0 ? x + (1 - x) * k : x * (1 + k); return [m(fr[0]), m(fr[1]), m(fr[2]), 1]; };
+      const fr = rgba(th.frame), L = this.mood.mul;
+      const sh = k => { const m = x => k >= 0 ? x + (1 - x) * k : x * (1 + k); return [m(fr[0]) * L[0], m(fr[1]) * L[1], m(fr[2]) * L[2], 1]; };
       const top = C(d)[1], bot = C(d, T)[1];
       this._poly([C(d, -1), C(c, -1), C(c, T), C(d, T)], 0.6, sh(0.25), sh(-0.05), sh(-0.6), top, bot, 0.12);
     }
@@ -868,6 +1009,15 @@ void main() {
       this._u4(p, 'u_tint', tn ? tn[0] : 0, tn ? tn[1] : 0, tn ? tn[2] : 0, tn ? tn[3] : 0);
       this._u1(p, 'u_flash', o.flash || 0);
       this._ui(p, 'u_mode', o.mode || 0);
+      // материал: карта набора (металл блестит, ткань матовая, руны светятся) или общий для картинки
+      let mt = null;
+      if (!o.mode || o.mode === 1) { const mc = LC.Sets.materialOf(cv); if (mc) mt = this._texOf(mc, ver, true); }
+      this._bind(p, 'u_mt', 2, mt ? mt.t : null);
+      this._u1(p, 'u_hasM', mt ? 1 : 0);
+      const md = cv._md || DEF_MAT;
+      this._u3(p, 'u_mdef', md[0], md[1], md[2] || 0);
+      this._u1(p, 'u_fxk', o.fx ? 1 : 0);
+      this._u1(p, 'u_emiF', o.emiF || 1);
       if (o.mode === 2) this._u4(p, 'u_glow', ...o.glow);
       if (o.mode === 1) {
         const I = this.Hinv;
@@ -906,7 +1056,9 @@ void main() {
       if (it.sq === v.fallen) { T = mul(tr(c.x, c.y + S * 0.4), rot(info.color === 'w' ? -1.35 : 1.35)); rect = [-S / 2, -S * 0.9, S / 2, S * 0.1]; }
       else if (it.sq === v.selected) T = tr(c.x, c.y - S * 0.06);
       else T = tr(c.x, c.y);
-      this._lit(img, 0, mul(A, T), T, rect);
+      const M = mul(A, T), L = this.lightBy.get(it.sq);
+      if (L) this._glowAt(L, M);
+      this._lit(img, 0, M, T, rect, { emiF: L ? L.f : 1 });
     }
     /** Спрайт анимации (как Scene.drawSprite): шлейф, ореол, картинка с оттенком и вспышкой. */
     _sprite(sc, s, A) {
@@ -933,7 +1085,9 @@ void main() {
         this._lit(cv, ver, M, T, big, { mode: 2, glow: [g[0] * g[3], g[1] * g[3], g[2] * g[3], 1], alpha, lod: Math.log2(Math.max(1, s.glowSize * v.dpr * 0.5)),
           uv: [[-fu, -fv], [1 + fu, -fv], [1 + fu, 1 + fv], [-fu, 1 + fv]] });
       }
-      this._lit(cv, ver, M, T, rect, { alpha, tint, flash: s.flash > 0.01 ? s.flash : 0 });
+      const L = this.lightBy.get(s);
+      if (L) this._glowAt(L, M);
+      this._lit(cv, ver, M, T, rect, { alpha, tint, flash: s.flash > 0.01 ? s.flash : 0, fx: !!s.draw, emiF: L ? L.f : 1 });
     }
     /** Спрайт, который рисует себя сам (draw) или обрезан (clip): кадр на свой холст. */
     _custom(sc, s, A, E) {
@@ -1042,7 +1196,8 @@ void main() {
       this._target(this.rts.scene, this.sceneNdc);
       if (!keepBlend) this._blend('over');
       const p = this._use('tex');
-      this._bind(p, 'u_t', 0, t.t); this._u1(p, 'u_a', 1); this._ui(p, 'u_mode', 0);
+      this._bind(p, 'u_t', 0, t.t); this._u1(p, 'u_a', 1); this._ui(p, 'u_mode', this.moodDim && !keepBlend ? 2 : 0);
+      this._u3(p, 'u_mul', ...this.mood.mul);
       this._rect(A, R);
     }
     _drag(tilt) {
@@ -1066,6 +1221,10 @@ void main() {
       this._blend('add');
       if (bright) this._layer(AD, 0, 1.1, H);
       if (OV) this._layer(OV, 1, 0.9, H);
+      if (this.glows.length) {
+        const p = this._use('blob'), k = 0.8 * this.mood.emi;
+        for (const g of this.glows) { const I = g.I * k; this._u4(p, 'u_c', g.c[0] * I, g.c[1] * I, g.c[2] * I, I); this._rect(tr(g.p[0], g.p[1]), [-g.r, -g.r, g.r, g.r]); }
+      }
       this._blend('none');
       const down = [E];
       for (let i = 1; i <= 4; i++) {

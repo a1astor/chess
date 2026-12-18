@@ -510,6 +510,14 @@
         ['webgl', 'canvas'].map(id => el('option', { value: id }, t('st.render.' + id))));
       render.value = S.get('renderer');
       const glNote = S.get('renderer') === 'webgl' && app.view.renderer !== 'webgl' ? el('p', { class: 'muted small' }, t('st.render.fail')) : null;
+      // освещение — только на видеокарте
+      let light = null;
+      if (app.view.renderer === 'webgl') {
+        const sel = el('select', { onchange: e => set('light', e.target.value) },
+          ['auto', 'day', 'dusk', 'night'].map(id => el('option', { value: id }, t('st.light.' + id))));
+        sel.value = S.get('light') || 'auto';
+        light = el('label', { class: 'lbl' }, t('st.light'), sel);
+      }
       // скорость анимаций: три кнопки, выбранная подсвечена (состояние ставит Pace.sync)
       const pace = el('div', { class: 'seg', role: 'group', 'aria-label': t('st.pace') },
         PACES.map(p => el('button', { type: 'button', class: 'seg-btn', 'data-pace': p, onclick: () => app.setPace(p) }, t('pace.' + p))));
@@ -528,6 +536,7 @@
           el('label', { class: 'lbl' }, t('st.theme'), theme),
           el('label', { class: 'lbl' }, t('st.render'), render),
           glNote,
+          light,
           check('board3d', t('st.board3d')),
           check('useSetTheme', t('st.useSetTheme')),
           check('coords', t('st.coords')),

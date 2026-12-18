@@ -26,7 +26,7 @@
   function face(c, x, y, r, o) {
     o = o || {};
     const k = K.vis(c, 50, 90);
-    for (const sg of [-1, 1]) K.glow(c, x + sg * r * 0.55, y + r * 0.42, r * 0.3, '#e8806a', 0.3);
+    for (const sg of [-1, 1]) K.blush(c, x + sg * r * 0.55, y + r * 0.42, r * 0.3, '#e8806a', 0.3);
     const ey = y + r * 0.2, gap = r * 0.37, er = r * 0.135;
     P.eyes(c, x, ey, gap, er, o.eye);
     if (k) {

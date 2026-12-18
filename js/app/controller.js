@@ -95,6 +95,7 @@
       v.cinema = S.get('animCinema');
       v.setTilt(S.get('board3d'));
       v.setRenderer(S.get('renderer'));
+      v.setLight(S.get('light'));
       LC.Sound.enabled = S.get('sound');
       LC.Sound.setVolume(S.get('volume'));
       LC.Sets.use(S.get('pieceSet'));

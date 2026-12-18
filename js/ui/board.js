@@ -410,7 +410,9 @@
       this.cinema = true;        // режиссура боя: камера, затемнение, стоп-кадры
       // свет и эффекты: тени фигур, отражения в блестящей доске (2.5D), ореол ярких частиц, дымка вдали (2.5D)
       // normals — рельеф фигур и доски (только WebGL)
-      this.fx = { shadows: true, reflections: true, bloom: true, haze: true, normals: true };
+      // lights — светящиеся детали фигур светят вокруг (сумерки и ночь), flicker — огонь мерцает (только WebGL)
+      this.fx = { shadows: true, reflections: true, bloom: true, haze: true, normals: true, lights: true, flicker: true };
+      this.lightMode = 'auto';
       this.cam = { x: 0, y: 0, z: 1, dim: 0, dx: 0, dy: 0, dr: 0, tilt: 0 };
       this.tilt = false;         // объёмный вид (2.5D)
       this._T0 = null;
@@ -528,6 +530,9 @@
       } else if (!want && this.gl) this._dropGL(true);
       this.requestRender();
     }
+    /** Освещение (только WebGL): 'auto' — по теме доски (ночная — ночь), 'day', 'dusk' или 'night'. */
+    setLight(mode) { this.lightMode = mode || 'auto'; this.requestRender(); }
+    get lightMood() { const m = this.lightMode || 'auto'; return m === 'auto' ? (this.themeId === 'night' ? 'night' : 'day') : m; }
     /** Сейчас рисует: 'webgl' или 'canvas'. */
     get renderer() { return this.gl ? 'webgl' : 'canvas'; }
     _dropGL(byUser) {

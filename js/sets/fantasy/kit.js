@@ -98,6 +98,107 @@
   /** Назначить материал цвету (или списку цветов). */
   function mat(cols, kind) { [].concat(cols).forEach(h => { MATS[String(h).toLowerCase()] = kind; }); }
 
+  /* ------------------- Карта материалов (для WebGL) ------------------- */
+  /*
+   *  Видеокарта освещает фигуру по «карте материалов»: юнит рисуется второй раз тем же
+   *  draw(), но каждая деталь заливается не цветом, а кодом материала:
+   *    R — сила блика, G — гладкость (узкий яркий блик), B — свечение (не темнеет ночью и светит вокруг).
+   *  Материал берётся из paint(..., { mat }) и K.mat(), поэтому в наборах ничего менять не нужно.
+   *  Полупрозрачные украшения (блики, тени, румянец — K.blush) пропускаются, K.glow светится.
+   *  Светится и деталь материала 'glow' (K.mat('#ff3a2a', 'glow')), paint(..., { emit: true }) и маленькая
+   *  деталь, нарисованная сразу после K.glow в его центре (лампа в ореоле, глаз, камень на посохе).
+   */
+  const MATV = {
+    plain: [0.22, 0.35], cloth: [0.04, 0.12], leather: [0.25, 0.45], wood: [0.12, 0.3], fur: [0.03, 0.08],
+    hair: [0.3, 0.55], skin: [0.14, 0.35], metal: [1, 0.85], mail: [0.7, 0.5], stone: [0.08, 0.15],
+    leaves: [0.15, 0.45], tin: [0.95, 0.95], tinworn: [0.6, 0.6], ink: [0.05, 0.2], varnish: [0.35, 0.75], glow: [0, 0, 1]
+  };
+  const mtok = (k, a) => { const v = MATV[k] || MATV.plain; return `rgba(${Math.round(v[0] * 255)},${Math.round(v[1] * 255)},${Math.round((v[2] || 0) * 255)},${a === undefined ? 1 : a})`; };
+  const MTOK = {};
+  for (const k in MATV) MTOK[k] = mtok(k);
+  const TOKS = new Set(Object.values(MTOK));
+  let MP = false; // идёт проход материалов
+  // последний ореол (K.glow): маленькая деталь сразу после него в его центре — лампа, глаз, камень; она светится
+  let LASTGLOW = null;
+
+  /** Прозрачность и материал цвета: '#rgb', '#rrggbb', '#rrggbbaa', 'rgb()', 'rgba()', имя. */
+  function colInfo(v, def) {
+    v = String(v).trim().toLowerCase();
+    if (v[0] === '#') {
+      const a = v.length === 9 ? parseInt(v.slice(7), 16) / 255 : v.length === 5 ? parseInt(v[4] + v[4], 16) / 255 : 1;
+      return { a, kind: MATS[v.length === 9 ? v.slice(0, 7) : v] || def };
+    }
+    if (v === 'transparent') return { a: 0, kind: def };
+    const m = /^rgba?\(([^)]*)\)/.exec(v);
+    if (m) { const p = m[1].split(/[\s,\/]+/).filter(Boolean); return { a: p.length > 3 ? parseFloat(p[3]) : 1, kind: def }; }
+    return { a: 1, kind: def };
+  }
+
+  /** Контекст «в материалах»: тот же холст, но заливки и обводки заменены кодом материала. */
+  function matCtx(g) {
+    const st = { fill: null, stroke: null, emit: false, def: 'plain' };
+    // стиль: m — для обычной детали (null — пропустить), e — для свечения
+    const style = v => {
+      if (typeof v === 'string') {
+        if (TOKS.has(v)) return { m: v, e: MTOK.glow };
+        const ci = colInfo(v, st.def);
+        return { m: ci.a >= 0.9 ? MTOK[ci.kind] || MTOK.plain : null, e: ci.a > 0.01 ? mtok('glow', ci.a) : null };
+      }
+      if (v && v.__mgrad) return { m: v.minA >= 0.9 ? v.mg : null, e: v.eg };
+      return { m: MTOK[st.def], e: MTOK.glow };
+    };
+    const pick = (which) => {
+      const sv = st[which];
+      if (!sv) return MTOK[st.def];
+      return st.emit || g.globalCompositeOperation === 'lighter' ? sv.e : sv.m;
+    };
+    const grad = name => (...args) => {
+      const mg = g[name](...args), eg = g[name](...args);
+      const w = {
+        __mgrad: true, mg, eg, minA: 1,
+        addColorStop(t, col) {
+          const ci = colInfo(col, st.def);
+          w.minA = Math.min(w.minA, ci.a);
+          mg.addColorStop(t, mtok(ci.kind, Math.max(0, Math.min(1, ci.a))));
+          eg.addColorStop(t, mtok('glow', Math.max(0, Math.min(1, ci.a))));
+        }
+      };
+      return w;
+    };
+    const fns = {
+      createLinearGradient: grad('createLinearGradient'),
+      createRadialGradient: grad('createRadialGradient'),
+      createConicGradient: grad('createConicGradient'),
+      drawImage() {}, putImageData() {}
+    };
+    const draw = (k, which) => (...a) => {
+      const sty = pick(which);
+      if (!sty) return;
+      if (which === 'fill') g.fillStyle = sty; else g.strokeStyle = sty;
+      g[k](...a);
+    };
+    for (const k of ['fill', 'fillRect', 'fillText']) fns[k] = draw(k, 'fill');
+    for (const k of ['stroke', 'strokeRect', 'strokeText']) fns[k] = draw(k, 'stroke');
+    const px = new Proxy(g, {
+      get(t, k) {
+        if (k in fns) return fns[k];
+        if (k === '__mp') return true;
+        const v = g[k];
+        return typeof v === 'function' ? v.bind(g) : v;
+      },
+      set(t, k, v) {
+        if (k === 'fillStyle') st.fill = style(v);
+        else if (k === 'strokeStyle') st.stroke = style(v);
+        else if (k === '__emit') st.emit = !!v;
+        else if (k === '__def') st.def = v || 'plain';
+        else if (k === 'shadowBlur' || k === 'shadowColor' || k === 'filter') { /* без теней и фильтров */ }
+        else g[k] = v;
+        return true;
+      }
+    });
+    return px;
+  }
+
   // Рамка контура: build() выполняется на «записывающем» объекте (контрольные точки дают запас).
   const BOX = {
     m: null, st: [], x0: 0, y0: 0, x1: 0, y1: 0,
@@ -441,6 +542,19 @@
     o = o || {};
     const rule = o.evenodd ? 'evenodd' : 'nonzero';
     const flat = o.flat || col[0] !== '#';
+    if (MP) {
+      let kind = o.emit ? 'glow' : o.mat || MATS[col.toLowerCase()] || 'plain';
+      if (LASTGLOW && !flat) {
+        const b = bbox(build), [gx, gy, gr] = LASTGLOW;
+        if (b && gx >= b[0] && gx <= b[2] && gy >= b[1] && gy <= b[3] && Math.max(b[2] - b[0], b[3] - b[1]) <= gr * 1.25) kind = 'glow';
+      }
+      LASTGLOW = null;
+      c.beginPath(); build(c);
+      c.fillStyle = flat ? col : MTOK[kind] || MTOK.plain;
+      c.fill(rule);
+      if (o.line !== false) { c.strokeStyle = MTOK.ink; c.lineWidth = olw(c, o.lw || LW); c.stroke(); }
+      return;
+    }
     if (flat) {
       c.beginPath(); build(c);
       c.fillStyle = col; c.fill(rule);
@@ -476,8 +590,8 @@
     if (o.clip) { c.beginPath(); o.clip(c); c.clip(); }
     const kind = o.mat || MATS[col.toLowerCase()] || 'plain', b = bbox(build) || [-0.5, -0.5, 0.5, 0.5];
     stroke(c, OUT, w * 2 + olw(c, LW) * 0.9, build);
-    stroke(c, ramp(c, col, b, away(c), kind), w * 2, build);
-    stroke(c, rgba(tone(col, 0.6), 0.5), w * 0.5, build);
+    stroke(c, MP ? MTOK[kind] || MTOK.plain : ramp(c, col, b, away(c), kind), w * 2, build);
+    if (!MP) stroke(c, rgba(tone(col, 0.6), 0.5), w * 0.5, build);
     c.restore();
     c.beginPath(); build(c); c.strokeStyle = OUT; c.lineWidth = olw(c, o.lw || LW); c.stroke();
   }
@@ -507,6 +621,7 @@
     c.restore();
   }
   function stroke(c, col, w, build) {
+    if (MP) LASTGLOW = null;
     c.beginPath(); build(c);
     c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.lineJoin = 'round';
     c.stroke();
@@ -516,7 +631,7 @@
     const b = x => sh.line(x, pts);
     stroke(c, OUT, w + olw(c, LW) * 1.6, b);
     stroke(c, col, w, b);
-    if (K.bevel && col[0] === '#') {
+    if (K.bevel && col[0] === '#' && !MP) {
       const h = LC.Gfx.lightShift(c, w * 0.27);
       if (h) {
         const kind = MATS[col.toLowerCase()], a0 = c.globalAlpha;
@@ -538,9 +653,13 @@
     g.addColorStop(0, rgba(col, 1)); g.addColorStop(0.35, rgba(col, 0.55)); g.addColorStop(1, rgba(col, 0));
     const prev = c.globalAlpha;
     c.globalAlpha = prev * (al === undefined ? 1 : al);
+    if (c.__mp) c.__emit = true;
     c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, PI * 2); c.fill();
+    if (c.__mp) { c.__emit = false; LASTGLOW = [x, y, r]; }
     c.globalAlpha = prev;
   }
+  /** Румянец и прочие мягкие пятна цвета: как glow, но не светится (на карте материалов их нет). */
+  function blush(c, x, y, r, col, al) { if (!c.__mp) glow(c, x, y, r, col, al); }
 
   /* --------------------------- Части тела --------------------------- */
   const part = {
@@ -837,6 +956,10 @@
 
   /* ------------------------ Подставка юнита ------------------------ */
   function base(c, side, trim) {
+    if (c.__mp) c.__def = 'varnish';
+    try { baseDraw(c, side, trim); } finally { if (c.__mp) c.__def = 'plain'; }
+  }
+  function baseDraw(c, side, trim) {
     const Wt = side === 'w';
     const TOP = Wt ? '#efe6d1' : '#4b4553', SIDE = Wt ? '#a89878' : '#1d1a22';
     LC.Gfx.softShadow(c, 0.045, 0.392, 0.37, 0.095, 0.5);
@@ -884,6 +1007,12 @@
     ctx.restore();
   }
 
+  /** Карта материалов юнита (см. «Карта материалов» выше). */
+  function drawUnitMat(fac, ctx, type, color, size) {
+    MP = true; LASTGLOW = null;
+    try { drawUnit(fac, matCtx(ctx), type, color, size); } finally { MP = false; }
+  }
+
   /** Сборка набора из двух фракций. */
   function makeSet(def) {
     const FW = factions[def.white], FB = factions[def.black];
@@ -924,6 +1053,7 @@
       describe,
       sides,
       drawPiece(ctx, type, color, size) { drawUnit(sides[color], ctx, type, color, size); },
+      drawMaterial(ctx, type, color, size) { drawUnitMat(sides[color], ctx, type, color, size); },
       captures,
       move: async a => {
         prepare(a);
@@ -1041,24 +1171,22 @@
     img.getContext('2d').drawImage(c.canvas, x0, y0, w, h, 0, 0, w, h);
     return { img, x: x0, y: y0, w, h };
   }
-  function sliceRig(fac, type, color, P) {
-    const key = fac.id + '|' + color + type + '|' + P;
-    let R = rigCache.get(key);
-    if (R) return R;
+  /** Один проход нарезки: все слои по порядку меток (пустой слой — { img: null }).
+   *  mp — рисовать в материалах (карта материалов для WebGL). */
+  function slicePass(fac, type, color, P, mp) {
     const unit = fac.units[type];
     if (!scratch || scratch.width !== P) {
       scratch = document.createElement('canvas');
       scratch.width = scratch.height = P;
       scratchG = scratch.getContext('2d', { willReadFrequently: true });
     }
-    const c = scratchG, Pu = P / EXT, fig = unit.scale || 1;
+    const c = scratchG, d = mp ? matCtx(c) : c, Pu = P / EXT, fig = unit.scale || 1;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, P, P);
-    const layers = [];
+    const out = [];
     let cur = { bone: 'root', name: 'stand' }; // подставка и всё до первой метки — слой 'stand'
     const flush = () => {
-      const L = cropLayer(c, P);
-      if (L) layers.push(Object.assign(L, cur));
+      out.push(Object.assign(cropLayer(c, P) || { img: null }, cur));
       c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, P, P); c.restore();
     };
     c.save();
@@ -1066,13 +1194,33 @@
     c.lineJoin = 'round'; c.lineCap = 'round';
     SEG = (bone, name) => { flush(); cur = { bone, name }; };
     PPU_K = 1 / RIG_RES;
+    if (mp) { MP = true; LASTGLOW = null; }
     try {
-      base(c, color, fac.trim);
-      if (fig !== 1) { c.translate(0, 0.35); c.scale(fig, fig); c.translate(0, -0.35); }
-      unit.draw(c, { side: color, rig: true });
+      base(d, color, fac.trim);
+      if (fig !== 1) { d.translate(0, 0.35); d.scale(fig, fig); d.translate(0, -0.35); }
+      unit.draw(d, { side: color, rig: true });
       flush();
-    } finally { SEG = null; PPU_K = 1; c.restore(); }
+    } finally { SEG = null; PPU_K = 1; MP = false; c.restore(); }
+    return out;
+  }
+  function sliceRig(fac, type, color, P) {
+    const key = fac.id + '|' + color + type + '|' + P;
+    let R = rigCache.get(key);
+    if (R) return R;
+    const unit = fac.units[type], Pu = P / EXT, fig = unit.scale || 1;
+    const layers = [];
+    slicePass(fac, type, color, P, false).forEach((L, i) => { if (L.img) { L.fi = i; layers.push(L); } });
     R = { layers, bones: boneList(unit.rig), fig, P, Pu };
+    // слои карты материалов (по слою на каждый слой рисунка) — режутся, когда понадобятся
+    R.mat = () => {
+      if (R._mat === undefined) {
+        try {
+          const all = slicePass(fac, type, color, P, true);
+          R._mat = layers.map(L => { const M = all[L.fi]; return M && M.img && M.bone === L.bone ? M : null; });
+        } catch (e) { console.error('Карта материалов куклы', e); R._mat = null; }
+      }
+      return R._mat;
+    };
     if (rigCache.size > 40) rigCache.clear();
     rigCache.set(key, R);
     return R;
@@ -1101,6 +1249,7 @@
       this.cv.width = this.cv.height = this.P;
       this.g = this.cv.getContext('2d');
       this.drawn = null;
+      this.cv._mat = () => this.matFrame(); // карта материалов кадра (WebGL)
       const k = this.R.Pu * this.R.fig;
       this.T0 = [k, 0, 0, k, this.P / 2, this.P / 2 + this.R.Pu * 0.35 * (1 - this.R.fig)];
       this.T0i = inv(this.T0);
@@ -1134,6 +1283,26 @@
       return c;
     }
     frameMat(bone) { const W = this.W[bone] || ID; return W === ID ? ID : mul(mul(this.T0, W), this.T0i); }
+    /** Карта материалов текущего кадра: те же слои в тех же позах. */
+    matFrame() {
+      const ML = this.R.mat();
+      if (!ML) return null;
+      if (this.mcv && this.mdrawn === this.drawn) return this.mcv;
+      if (!this.mcv) { this.mcv = document.createElement('canvas'); this.mcv.width = this.mcv.height = this.P; this.mg = this.mcv.getContext('2d'); }
+      const g = this.mg, P = this.P;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, P, P);
+      for (let i = 0; i < this.R.layers.length; i++) {
+        const L = this.R.layers[i], m = ML[i];
+        if (!m || (L.name && this.hidden.has(L.name)) || this.gone.has(i)) continue;
+        const M = this.frameMat(L.bone);
+        g.setTransform(M[0], M[1], M[2], M[3], M[4], M[5]);
+        g.drawImage(m.img, m.x, m.y);
+      }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      this.mdrawn = this.drawn;
+      return this.mcv;
+    }
     render() {
       this.solve();
       const g = this.g, P = this.P;
@@ -1710,15 +1879,16 @@
   const K = {
     bevel: true,   // кромки света и тени у деталей (выключите для плоской заливки)
     puppets: true, // кукольная анимация: юниты с rig двигают руками, ногами и головой
-    OUT, LW, PI, tone, rgba, sh, paint, stroke, limb, glow, part, W, base,
-    mat, MATS, vis, ppu, olw, rng, rivet, hem, masonry,
+    OUT, LW, PI, tone, rgba, sh, paint, stroke, limb, glow, blush, part, W, base,
+    mat, MATS, MATV, matCtx, drawUnitMat, vis, ppu, olw, rng, rivet, hem, masonry,
     factions, faction, makeSet, drawUnit, wrap,
     at, puppet, unpuppet, brace, pose, wield, Puppet, PAD,
     bare, attach, world, local, tip, aim, face, faceDir, unface, stand, walk, finish, dirSign,
     dust, knockBack, launch, ash, hit, leaves, bolt, drawBolt, skull, horn
   };
   LC.Fantasy = K;
-  // материалы оружия и деталей по умолчанию
+  // материалы оружия и деталей по умолчанию; контур — тушь
+  mat(OUT, 'ink');
   mat(['#dde3ea', '#b8bec6', '#c9d0d8', '#cfd5dc', '#d5dbe2', '#e3e9f0', '#a9aeb3', '#b0b5bb'], 'metal');
   mat(['#d4a63a', '#e0b040', '#d8b24a'], 'metal');
   mat(['#5a391d', '#4a3020'], 'leather');

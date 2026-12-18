@@ -8,6 +8,8 @@
  *    move: async a => {...},        // обычный ход (необязательно)
  *    promote: async (a, newType) => {...}, // превращение (необязательно)
  *    boardTheme: { light: '#..', dark: '#..', frame: '#..' } // необязательно
+ *    material: { w: [блик, гладкость], b: [...] }  // необязательно: материал фигур для WebGL (0..1)
+ *    drawMaterial(ctx, type, color, size)          // необязательно: карта материалов (R — блик, G — гладкость, B — свечение)
  *  })
  *
  *  Поиск анимации взятия: «атакующий>жертва» → «атакующий» → «*»,
@@ -63,6 +65,18 @@
   }
 
   /** Нарисовать фигуру набора в квадрат size×size. */
+  /** Набор из цепочки, который рисует эту фигуру (своей картинкой или drawPiece). */
+  function drawerOf(set, type, color) {
+    for (const s of chain(set)) {
+      if (s._img && s._img[color + type.toUpperCase()]) return s;
+      if (s.images && !s.drawPiece) continue;
+      if (s.drawPiece) return s;
+    }
+    return null;
+  }
+  // материал фигуры без карты материалов: [блик, гладкость, свечение]
+  const MAT_DEFAULT = [0.2, 0.35, 0];
+
   function drawInto(set, ctx, type, color, size) {
     for (const s of chain(set)) {
       if (s._img) {
@@ -136,9 +150,31 @@
       c.width = c.height = px;
       const g = c.getContext('2d');
       try { drawInto(set, g, type, color, px); } catch (e) { console.error('Ошибка рисования фигуры', set.id, e); }
+      // для WebGL: карта материалов (рисуется, когда понадобится) и материал по умолчанию
+      const d = drawerOf(set, type, color);
+      const md = d && d.material;
+      c._md = md ? (md[color] || md.w || md) : MAT_DEFAULT;
+      if (d && d.drawMaterial && !(d._img && d._img[color + type.toUpperCase()])) {
+        c._mat = () => {
+          if (c._mc === undefined) {
+            const m = document.createElement('canvas');
+            m.width = m.height = px;
+            try { d.drawMaterial(m.getContext('2d'), type, color, px); c._mc = m; } catch (e) { console.error('Карта материалов', set.id, e); c._mc = null; }
+          }
+          return c._mc;
+        };
+      }
       if (cache.size > 400) cache.clear();
       cache.set(key, c);
       return c;
+    },
+
+    /** Карта материалов картинки фигуры или кадра куклы (для WebGL): холст того же размера
+     *  или null. Каналы: R — сила блика, G — гладкость, B — свечение. */
+    materialOf(cv) {
+      const m = cv && cv._mat;
+      if (!m) return null;
+      return typeof m === 'function' ? m() : m;
     },
 
     /** Загрузить набор из текста JS-файла (выполняет код набора). */

@@ -77,7 +77,7 @@
     sh.poly(c, [x + r * 0.86, y + r * 0.02, x + r * 1.75, y - r * 0.68, x + r * 0.84, y + r * 0.26]);
     c.fill();
     // румянец, нос, губы
-    for (const sg of [-1, 1]) K.glow(c, x + sg * r * 0.52, y + r * 0.42, r * 0.28, '#f08a80', 0.32);
+    for (const sg of [-1, 1]) K.blush(c, x + sg * r * 0.52, y + r * 0.42, r * 0.28, '#f08a80', 0.32);
     stroke(c, 'rgba(160,90,70,0.6)', r * 0.06, q => { q.moveTo(x - r * 0.02, y + r * 0.3); q.quadraticCurveTo(x - r * 0.1, y + r * 0.44, x + r * 0.02, y + r * 0.47); });
     paint(c, '#d77a78', q => { q.moveTo(x - r * 0.16, y + r * 0.66); q.quadraticCurveTo(x, y + r * 0.6, x + r * 0.16, y + r * 0.66); q.quadraticCurveTo(x, y + r * 0.78, x - r * 0.16, y + r * 0.66); q.closePath(); }, { lw: r * 0.04, line: 'rgba(110,40,40,0.7)', bevel: r * 0.05 });
     // миндалевидные глаза: веко с ресницами, радужка, блик; тонкие брови
