@@ -1158,8 +1158,20 @@
     return { x: cx, y: cy, z, box: [x0, y0, x1, y1], zmax: o.zoom || 1.6, dc: { x: cx, y: cy + S * 0.25, r: Math.max(S * 0.95, 0.27 * Math.hypot(bw, bh)) } };
   }
 
+  /** Не дольше ms — по времени, пока вкладка видна: в свёрнутой кадры стоят, и анимация ждёт возвращения целой. */
   function withTimeout(p, ms) {
-    return Promise.race([p, new Promise(r => setTimeout(r, ms))]);
+    let iv = 0;
+    const limit = new Promise(r => {
+      let left = ms, last = performance.now();
+      iv = setInterval(() => {
+        const now = performance.now();
+        // долгий промежуток между тиками — браузер придерживал таймер в фоне: не в счёт
+        if (!(root.document && root.document.hidden)) left -= Math.min(now - last, 500);
+        last = now;
+        if (left <= 0) r();
+      }, 250);
+    });
+    return Promise.race([p, limit]).finally(() => clearInterval(iv));
   }
 
   LC.Anim = { Ease, Sprite, Scene, makeApi, playMove, Defaults, Decals, seeded, lerp, clamp, rand };

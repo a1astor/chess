@@ -227,6 +227,7 @@
       this.ply = this.game.ply;
       this.showPly();
       this.onGameOver(this.game.status());
+      if (document.hidden) this.markTitle();
     }
 
     /* ------------------------------ Ходы ------------------------------ */
@@ -381,6 +382,7 @@
       this.ply = this.game.ply;
       this.saved = false;
       this.refresh();
+      if (document.hidden) this.markTitle();   // ход пришёл в свёрнутую вкладку — видно по её заголовку
       await this.animateEntry(before, entry, opts);
       if (tok !== this.token) return entry;
       this.afterMove();
@@ -399,6 +401,8 @@
       if (anim) {
         this.busy = true;
         v.setBoard(before);
+        // свёрнутая вкладка: анимация подождёт возвращения, а звук — сразу, чтобы ход было слышно
+        if (document.hidden) LC.Sound.play(capture ? 'capture' : 'move');
         await LC.Anim.playMove(v, entry.move, { captures: S.get('animCaptures'), speed: pace * (opts.speed || 1) });
         this.busy = false;
       } else {
@@ -411,6 +415,15 @@
         if (pos.hasLegalMove()) LC.Sound.play('check');
       }
       v.requestRender();
+    }
+
+    /** Заголовок свёрнутой вкладки: «Ваш ход» или итог партии. Вернулись на вкладку — прежний заголовок. */
+    markTitle() {
+      const st = this.game.status(), turn = this.game.pos.turnColor();
+      let note = '';
+      if (st.over) note = t('result.' + st.result);
+      else if (this.mode === 'play' && this.players.w !== this.players.b && this.players[turn] === 'human') note = t('title.yourMove');
+      if (note) document.title = '● ' + note + ' — ' + t('app.title');
     }
 
     afterMove() {
@@ -1057,7 +1070,11 @@
       $('#btnPlayFrom').addEventListener('click', () => this.askPlayFrom());
       document.addEventListener('pointerdown', () => LC.Sound.unlock(), { once: true });
       // свёрнутая вкладка — часы стоят; вернулись — идут (если не идёт анимация: тогда их пустит конец хода)
-      document.addEventListener('visibilitychange', () => (document.hidden ? this.pauseClock() : this.runClock()));
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return this.pauseClock();
+        document.title = t('app.title');
+        this.runClock();
+      });
     }
 
     flip() {
