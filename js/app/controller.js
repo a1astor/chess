@@ -50,6 +50,7 @@
       this.clock = null;            // шахматные часы партии с контролем времени (LC.Clock) или null
       this.clockTimer = 0;          // тикер табло и флажка; один, пока есть часы
       this.promoCancel = null;      // закрыть открытый выбор превращения
+      this.online = null;           // партия с другом по ссылке (LC.Online), пока она идёт
       this.view.handlers = {
         canSelect: sq => this.canSelect(sq),
         targets: sq => this.targetsFor(sq),
@@ -119,6 +120,7 @@
 
     newGame(opts) {
       opts = opts || {};
+      if (this.online) this.online.leave();
       this.stopAll();
       const vs = opts.vs || 'ai';
       let color = opts.color || 'w';
@@ -148,6 +150,7 @@
     }
 
     loadGame(game, meta) {
+      if (this.online) this.online.leave();
       this.stopAll();
       meta = meta || {};
       this.mode = 'view';
@@ -187,6 +190,42 @@
       delete g.headers.TimeControl;   // продолжение идёт без часов
       this.refresh();
       this.maybeAI();
+    }
+
+    /** Партия с другом по сети (её ведёт LC.Online). spec: { color — мой цвет или null, пока он неизвестен,
+     *  names() → { White, Black }, moves — ходы UCI, end — { result, reason } сдачи или ничьей по согласию }. */
+    startOnline(spec) {
+      this.stopAll();
+      this.mode = 'play';
+      this.setClock(null);   // по сети — без часов
+      this.trainer = null; this.study = null; this.trainResult = null;
+      this.dbId = null;
+      this.game.reset();
+      for (const u of spec.moves || []) { const m = this.game.pos.moveFromUci(u); if (!m || !this.game.move(m)) break; }
+      if (spec.end) this.game.setResult(spec.end.result, spec.end.reason);
+      const c = spec.color;
+      this.players = c === 'w' ? { w: 'human', b: 'remote' } : c === 'b' ? { w: 'remote', b: 'human' } : { w: 'remote', b: 'remote' };
+      const labels = () => Object.assign({ Event: t('hdr.online'), Site: t('app.title') }, spec.names());
+      this.game.headers = Object.assign({ Date: today() }, labels());
+      this.relabelFn = labels;
+      this.view.flipped = c === 'b';
+      this.ply = this.game.ply;
+      this.ended = this.game.status().over;
+      this.saved = this.ended;   // законченную партию, восстановленную после перезагрузки, второй раз в базу не пишем
+      this.view.clearDecals();
+      this.showPly();
+      this.refresh();
+      this.maybeAI();
+    }
+
+    /** Партия закончилась не ходом на доске: сдача или ничья по согласию (в игре по сети — и у друга). */
+    finish(result, reason) {
+      if (this.mode !== 'play' || this.ended) return;
+      this.stopAll();
+      this.game.setResult(result, reason);
+      this.ply = this.game.ply;
+      this.showPly();
+      this.onGameOver(this.game.status());
     }
 
     /* ------------------------------ Ходы ------------------------------ */
@@ -337,6 +376,7 @@
       const entry = this.game.move(m);
       if (!entry) return null;
       if (clock) clock.press(mover);   // часы соперника пойдут, когда закончится анимация (maybeAI)
+      if (this.online) this.online.onLocalMove(mover, entry);   // свой ход — другу, сразу, до анимации
       this.ply = this.game.ply;
       this.saved = false;
       this.refresh();
@@ -384,8 +424,9 @@
       if (this.mode !== 'play' || this.ended) return;
       this.runClock();   // очередь перешла — часы идут, даже если игрок смотрит прежние ходы
       if (!this.isLive()) return;
-      const turn = this.game.pos.turnColor();
-      if (this.players[turn] === 'ai') this.aiMove();
+      const turn = this.game.pos.turnColor(), who = this.players[turn];
+      if (who === 'ai') this.aiMove();
+      else if (who === 'remote') { if (this.online) this.online.pump(); }   // ход друга по сети
       else if (!this.maybePremove()) this.reselect();
     }
 
@@ -531,7 +572,7 @@
     stopAutoplay() { this.autoplayOn = false; this.refresh && $('#btnAutoplay') && ($('#btnAutoplay').textContent = t('nav.auto')); }
 
     undo() {
-      if (this.mode !== 'play' || !this.game.ply) return;
+      if (this.mode !== 'play' || !this.game.ply || this.online) return;
       const vsAI = this.players.w !== this.players.b;
       this.stopAll();
       let n = 1;
@@ -559,10 +600,12 @@
       this.ply = this.game.ply;
       this.showPly();
       this.onGameOver(this.game.status());
+      if (this.online) this.online.onLocalEnd();
     }
 
     offerDraw() {
       if (this.mode !== 'play' || this.ended || !this.game.ply) return;
+      if (this.online) { this.online.offerDraw(); return; }   // по сети ничью принимает друг
       const vsAI = this.players.w !== this.players.b;
       if (vsAI) {
         const ai = this.players.w === 'ai' ? 'w' : 'b';
@@ -578,7 +621,7 @@
 
     async hint() {
       if (this.mode === 'train') return this.trainHint();
-      if (this.mode !== 'play' || !this.isLive() || this.ended || this.busy || this.thinking) return;
+      if (this.mode !== 'play' || !this.isLive() || this.ended || this.busy || this.thinking || this.online) return;
       const turn = this.game.pos.turnColor();
       if (this.players[turn] !== 'human') return;
       const tok = this.token;
@@ -634,8 +677,11 @@
       const title = st.reason === 'checkmate' ? t('banner.mate', { result: resultText(st.result) }) : resultText(st.result);
       b.appendChild(el('div', { class: 'banner-title' }, title));
       b.appendChild(el('div', { class: 'banner-sub' }, st.reason === 'checkmate' ? t('banner.kingDown') : cap(reasonText(st.reason))));
+      const again = this.online && this.mode === 'play'
+        ? el('button', { class: 'btn primary', onclick: () => { this.hideBanner(); if (this.online) this.online.rematch(); } }, t('online.rematch'))
+        : el('button', { class: 'btn primary', onclick: () => { this.hideBanner(); $('#btnNewGame').click(); } }, t('ng.new'));
       b.appendChild(el('div', { class: 'btn-row center' },
-        el('button', { class: 'btn primary', onclick: () => { this.hideBanner(); $('#btnNewGame').click(); } }, t('ng.new')),
+        again,
         el('button', { class: 'btn', onclick: () => this.hideBanner() }, t('ui.close'))));
       const pace = this.paceSpeed();   // после мата баннер ждёт, пока упадёт король (≈1.1 с при ×1)
       setTimeout(() => b.classList.remove('hidden'), st.reason === 'checkmate' && isFinite(pace) ? 100 + 1000 / pace : 200);
@@ -660,6 +706,7 @@
     startTraining(familyId, color, lineIdx) {
       const fam = LC.Book.family(familyId);
       if (!fam) return;
+      if (this.online) this.online.leave();
       this.stopAll();
       this.mode = 'train';
       this.study = null;
@@ -873,6 +920,7 @@
         text = t(st.turn === 'w' ? 'status.white' : 'status.black') + (st.check ? t('status.check') : '');
         if (!this.isLive()) text = t('status.view', { ply: this.ply, total: g.ply }) + text;
       }
+      if (this.online && this.mode === 'play') { const note = this.online.note(); if (note) text += ' · ' + note; }
       if (this.premoves.length) {
         text += ' · ' + t('status.premove', { moves: this.premoves.map(pm => LC.sqName(pm.from) + '–' + LC.sqName(pm.to)).join(', ') });
       }
@@ -882,7 +930,7 @@
       const op = LC.Book.nameAt(g, this.ply);
       const h = g.headers;
       head.innerHTML = '';
-      const modeName = t({ play: this.players.w !== this.players.b ? 'mode.ai' : 'mode.human', view: this.study ? 'mode.study' : 'mode.view', train: 'mode.train' }[this.mode]);
+      const modeName = t({ play: this.online ? 'mode.online' : this.players.w !== this.players.b ? 'mode.ai' : 'mode.human', view: this.study ? 'mode.study' : 'mode.view', train: 'mode.train' }[this.mode]);
       head.appendChild(el('div', { class: 'gh-mode' }, modeName));
       if (h.Event && this.mode !== 'play') head.appendChild(el('div', { class: 'gh-title' }, h.Event));
       if (this.mode === 'view' && !this.study) {
@@ -940,14 +988,15 @@
     renderButtons() {
       const play = this.mode === 'play', view = this.mode === 'view', train = this.mode === 'train';
       const show = (id, on) => { const e = $(id); if (e) e.classList.toggle('hidden', !on); };
-      show('#btnUndo', play); show('#btnResign', play); show('#btnDraw', play);
-      show('#btnHint', play || train);
+      const net = play && !!this.online;   // по сети нет отмены хода и подсказки
+      show('#btnUndo', play && !net); show('#btnResign', play); show('#btnDraw', play);
+      show('#btnHint', (play && !net) || train);
       show('#btnPlayFrom', view || (train && this.trainer && this.trainer.done));
       show('#btnSave', play || (view && !this.study));
       const dis = (id, d) => { const e = $(id); if (e) e.disabled = d; };
       dis('#btnUndo', !this.game.ply || this.busy);
       dis('#btnResign', this.ended || !this.game.ply);
-      dis('#btnDraw', this.ended || !this.game.ply);
+      dis('#btnDraw', this.ended || !this.game.ply || (net && this.online.drawSent));
       dis('#btnSave', this.saved && !!this.dbId);
       $('#btnAutoplay').textContent = t(this.autoplayOn ? 'nav.pause' : 'nav.auto');
     }

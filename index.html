@@ -55,6 +55,7 @@
               <select id="ngMode">
                 <option value="ai" data-i18n="mode.ai">Против компьютера</option>
                 <option value="human" data-i18n="mode.human">Два игрока</option>
+                <option value="online" data-i18n="mode.online">С другом по ссылке</option>
               </select>
             </label>
           </div>
@@ -66,11 +67,11 @@
                 <option value="r" data-i18n="color.r">Случайно</option>
               </select>
             </label>
-            <label class="lbl"><span data-i18n="ng.level">Уровень</span>
+            <label class="lbl" id="ngLevelLbl"><span data-i18n="ng.level">Уровень</span>
               <select id="ngLevel"></select>
             </label>
           </div>
-          <div class="form-row">
+          <div class="form-row" id="ngTimeRow">
             <label class="lbl"><span data-i18n="ng.time">Контроль времени</span>
               <select id="ngTime"></select>
             </label>
@@ -85,6 +86,9 @@
           </div>
           <button class="btn primary wide" id="btnNewGame" data-i18n="ng.new">Новая партия</button>
         </div>
+
+        <!-- игра с другом по ссылке: ссылка и состояние связи (js/app/online.js) -->
+        <div class="card online-box hidden" id="onlineBox"></div>
 
         <div class="card">
           <div class="game-head" id="gameHead"></div>
@@ -208,7 +212,9 @@
   <!-- Интерфейс -->
   <script src="js/ui/board.js"></script>
   <script src="js/app/util.js"></script>
+  <script src="js/net/online.js"></script>
   <script src="js/app/controller.js"></script>
+  <script src="js/app/online.js"></script>
   <script src="js/app/panels.js"></script>
   <script src="js/app/main.js"></script>
 </body>

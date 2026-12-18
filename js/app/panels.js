@@ -25,21 +25,31 @@
       const lvl = $('#ngLevel');
       this.renderLevels();
       lvl.value = LC.Settings.get('aiLevel');
-      const sync = () => $('#ngAiRow').classList.toggle('hidden', $('#ngMode').value !== 'ai');
-      $('#ngMode').addEventListener('change', sync);
-      sync();
       // контроль времени: пресет или «своё» (минуты + добавка)
-      const time = $('#ngTime'), tMin = $('#ngTimeMin'), tInc = $('#ngTimeInc');
+      const time = $('#ngTime'), tMin = $('#ngTimeMin'), tInc = $('#ngTimeInc'), mode = $('#ngMode');
+      // цвет — против компьютера и по ссылке; уровень — только против компьютера; по ссылке — без часов
+      const sync = () => {
+        const m = mode.value;
+        $('#ngAiRow').classList.toggle('hidden', m === 'human');
+        $('#ngLevelLbl').classList.toggle('hidden', m !== 'ai');
+        $('#ngTimeRow').classList.toggle('hidden', m === 'online');
+        $('#ngCustomRow').classList.toggle('hidden', m === 'online' || time.value !== 'custom');
+      };
+      mode.addEventListener('change', sync);
       this.renderTimes();
       const tcId = LC.Settings.get('timeControl');
       time.value = LC.TimeControls.includes(tcId) ? tcId : 'none';
       const cust = Object.assign({ min: 10, inc: 5 }, LC.Settings.get('tcCustom'));
       tMin.value = cust.min;
       tInc.value = cust.inc;
-      const syncTime = () => $('#ngCustomRow').classList.toggle('hidden', time.value !== 'custom');
-      time.addEventListener('change', syncTime);
-      syncTime();
-      $('#btnNewGame').addEventListener('click', () => {
+      time.addEventListener('change', sync);
+      sync();
+      $('#btnNewGame').addEventListener('click', async () => {
+        if (!(await LC.Online.confirmLeave())) return;   // идёт партия по сети — сначала спросить
+        if (mode.value === 'online') {
+          if (LC.Online.host(app, $('#ngColor').value)) switchTab('game');
+          return;
+        }
         const level = +lvl.value;
         LC.Settings.set('aiLevel', level);
         const id = time.value;
