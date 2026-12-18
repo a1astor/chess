@@ -23,7 +23,8 @@
     pieceSet: 'classic', theme: 'wood', useSetTheme: true, coords: true, showTargets: true,
     board3d: false,
     renderer: 'webgl',
-    light: 'auto',       // освещение (WebGL): auto — по теме доски | day | dusk — вечер | night — ночь, светятся факелы и руны   // отрисовка доски: webgl — свет, тени и эффекты на видеокарте | canvas — Canvas 2D
+    light: 'auto',       // освещение (WebGL): auto — по теме доски | day | dusk — вечер | night — ночь, светятся факелы и руны
+    evalBar: 'engine',   // шкала перевеса у доски: engine — оценка движка | material — по материалу | off
     animCaptures: true, animCinema: true, animMoves: true, animReplay: true, sound: true, volume: 0.6,
     animPace: 'normal',  // темп анимации: normal (×1) | fast (×2) | instant (без анимации)
     animSpeed: 1,        // старый ползунок скорости: больше не используется, нужен только для перевода в animPace

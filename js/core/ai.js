@@ -211,6 +211,32 @@
       const san = opts.book(pos);
       if (san) { const m = pos.moveFromSan(san, legal); if (m) return m; }
     }
+    return (await rootSearch(pos, legal, opts)).best.m;
+  }
+
+  /**
+   * Оценить позицию: { cp, mate, depth, best, cancelled }.
+   * cp — сантипешки с точки зрения белых (+ — лучше белым); mate — мат в N ходов
+   * (+ — ставят белые, − — чёрные, 0 — мата не видно); best — лучший ход (uci).
+   * opts: { timeMs, depth, cancel: () => bool — прервать, если позиция уже не нужна }.
+   */
+  async function analyse(pos, opts) {
+    opts = Object.assign({ timeMs: 700, depth: 8, yieldMs: 25 }, opts, { noise: 0, book: null });
+    const legal = pos.legalMoves();
+    const white = pos.turn === WHITE ? 1 : -1;
+    // мат или пат уже на доске: оценивать нечего, исход скажет Game.status
+    if (!legal.length) return { cp: 0, mate: 0, depth: 0, best: '', over: true };
+    const r = await rootSearch(pos, legal, opts);
+    const sc = r.best.score, mating = Math.abs(sc) > MATE - 100;
+    return {
+      cp: mating ? 0 : sc * white,
+      mate: mating ? Math.sign(sc) * white * Math.ceil((MATE - Math.abs(sc)) / 2) : 0,
+      depth: r.depth, best: LC.uci(r.best.m), cancelled: r.cancelled
+    };
+  }
+
+  /** Поиск с итеративным углублением по корневым ходам: { best: {m, score}, depth, cancelled }. */
+  async function rootSearch(pos, legal, opts) {
     const s = new Search(pos, opts);
     const start = performance.now();
     s.deadline = start + s.timeMs;
@@ -218,7 +244,7 @@
     let rootMoves = legal.map(m => ({ m, score: 0, noise: noise ? (Math.random() * 2 - 1) * noise : 0 }));
     s.order(rootMoves.map(r => r.m), 0, null);
     rootMoves.sort((a, b) => b.m._s - a.m._s);
-    let best = rootMoves[0];
+    let best = rootMoves[0], done = 0, cancelled = false, lastYield = start;
 
     for (let depth = 1; depth <= s.maxDepth; depth++) {
       let alpha = -MATE * 2, iterBest = null;
@@ -230,7 +256,10 @@
           const eff = r.score + r.noise;
           if (!iterBest || eff > iterBest.score + iterBest.noise) iterBest = r;
           if (eff > alpha) alpha = eff;
-          await tick();
+          // отдать управление: соперник — после каждого корневого хода (интерфейс в том же потоке),
+          // анализ в фоне — раз в yieldMs: таймер в браузере не бывает короче 4 мс, а ходов десятки
+          if (!opts.yieldMs || performance.now() - lastYield > opts.yieldMs) { await tick(); lastYield = performance.now(); }
+          if (opts.cancel && opts.cancel()) { cancelled = true; throw ABORT; }
           if (performance.now() > s.deadline && depth > 1) { s.aborted = true; throw ABORT; }
         }
       } catch (e) {
@@ -238,12 +267,12 @@
         s.pos = pos.clone();
         break;
       }
-      best = iterBest || best;
+      best = iterBest || best; done = depth;
       rootMoves.sort((a, b) => (b.score + b.noise) - (a.score + a.noise));
       if (Math.abs(best.score) > MATE - 100) break;
       if (performance.now() - start > s.timeMs * 0.45) break;
     }
-    return best.m;
+    return { best, depth: done, cancelled };
   }
 
   /** Уровни сложности. */
@@ -255,5 +284,5 @@
     { name: 'Мастер', depth: 6, timeMs: 3500, noise: 0, bookChance: 1 }
   ];
 
-  LC.AI = { think, evaluate, LEVELS };
+  LC.AI = { think, analyse, evaluate, LEVELS, MATE };
 })(typeof window !== 'undefined' ? window : globalThis);

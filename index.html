@@ -20,10 +20,14 @@
     <section class="board-col">
       <div class="board-area">
         <div class="player-bar" id="barTop"></div>
-        <div class="board-wrap">
-          <canvas id="board"></canvas>
-          <div class="promo hidden" id="promo"></div>
-          <div class="banner hidden" id="banner"></div>
+        <div class="board-row">
+          <!-- шкала перевеса: рисует js/app/evalbar.js -->
+          <div class="evalbar hidden" id="evalBar" role="img"></div>
+          <div class="board-wrap">
+            <canvas id="board"></canvas>
+            <div class="promo hidden" id="promo"></div>
+            <div class="banner hidden" id="banner"></div>
+          </div>
         </div>
         <div class="player-bar" id="barBottom"></div>
         <div class="statusline" id="statusLine"></div>
@@ -213,6 +217,7 @@
   <script src="js/ui/board.js"></script>
   <script src="js/ui/gl.js"></script>
   <script src="js/app/util.js"></script>
+  <script src="js/app/evalbar.js"></script>
   <script src="js/net/online.js"></script>
   <script src="js/app/controller.js"></script>
   <script src="js/app/online.js"></script>

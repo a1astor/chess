@@ -520,6 +520,10 @@
         sel.value = S.get('light') || 'auto';
         light = el('label', { class: 'lbl' }, t('st.light'), sel);
       }
+      // шкала перевеса у доски
+      const evalSel = el('select', { onchange: e => set('evalBar', e.target.value) },
+        ['engine', 'material', 'off'].map(id => el('option', { value: id }, t('st.eval.' + id))));
+      evalSel.value = S.get('evalBar') || 'engine';
       // скорость анимаций: три кнопки, выбранная подсвечена (состояние ставит Pace.sync)
       const pace = el('div', { class: 'seg', role: 'group', 'aria-label': t('st.pace') },
         PACES.map(p => el('button', { type: 'button', class: 'seg-btn', 'data-pace': p, onclick: () => app.setPace(p) }, t('pace.' + p))));
@@ -539,6 +543,7 @@
           el('label', { class: 'lbl' }, t('st.render'), render),
           glNote,
           light,
+          el('label', { class: 'lbl' }, t('st.eval'), evalSel),
           check('board3d', t('st.board3d')),
           check('useSetTheme', t('st.useSetTheme')),
           check('coords', t('st.coords')),

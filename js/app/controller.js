@@ -27,6 +27,9 @@
     constructor() {
       this.S = LC.Settings;
       this.view = new LC.BoardView($('#board'));
+      this.evalBar = new LC.EvalBar($('#evalBar'), $('.board-area'));
+      this.lastDiff = null;         // перевес по материалу в прошлой отрисовке: плашка подпрыгивает, когда он меняется
+      this.bumpAt = -1e9;           // когда подпрыгнула (полосы перерисовываются часто — прыжок доигрывается)
       this.game = new LC.Game();
       this.ply = 0;
       this.mode = 'play';           // play | view | train
@@ -1024,23 +1027,31 @@
       const diff = mat('w') - mat('b');
       const standard = g.startFen === LC.START_FEN;
       const clock = this.mode === 'play' ? this.clock : null;
+      const st = g.status(this.ply);
+      if (this.lastDiff !== null && this.lastDiff !== diff) this.bumpAt = performance.now();
+      const since = performance.now() - this.bumpAt, bump = since < 550;
       const fill = (bar, color) => {
         const name = color === 'w' ? (g.headers.White || t('color.w')) : (g.headers.Black || t('color.b'));
         bar.innerHTML = '';
         bar.appendChild(el('span', { class: 'pdot ' + color }));
         bar.appendChild(el('span', { class: 'pname' }, name || t(color === 'w' ? 'color.w' : 'color.b')));
+        // перевес по материалу: плашка цвета лидера сразу за именем
+        const d = color === 'w' ? diff : -diff;
+        if (d > 0) bar.appendChild(el('span', { class: 'pdiff ' + color + (bump ? ' bump' : ''), style: bump ? { animationDelay: -since + 'ms' } : null, title: t('bar.diff', { n: d }) }, '+' + d));
+        // взятые у соперника фигуры: по значку на тип, «×3», если их несколько
         const caps = el('span', { class: 'pcaps' });
         if (standard) {
           const opp = color === 'w' ? 'b' : 'w';
-          ['q', 'r', 'b', 'n', 'p'].forEach(t => {
-            const lost = Math.max(0, START_COUNT[t] - counts[opp][t]);
-            for (let i = 0; i < lost; i++) caps.appendChild(pieceIcon(t, opp, 18));
+          ['q', 'r', 'b', 'n', 'p'].forEach(type => {
+            const lost = Math.max(0, START_COUNT[type] - counts[opp][type]);
+            if (!lost) return;
+            const grp = el('span', { class: 'pcap' }, pieceIcon(type, opp, 18));
+            if (lost > 1) grp.appendChild(el('span', { class: 'pcnt' }, '×' + lost));
+            caps.appendChild(grp);
           });
         }
         bar.appendChild(caps);
-        const d = color === 'w' ? diff : -diff;
-        if (d > 0) bar.appendChild(el('span', { class: 'pdiff' }, '+' + d));
-        const turn = pos.turnColor() === color && !g.status(this.ply).over;
+        const turn = pos.turnColor() === color && !st.over;
         bar.classList.toggle('turn', turn);
         if (this.thinking && turn) bar.appendChild(el('span', { class: 'pthink' }, t('bar.thinking')));
         if (clock) {   // табло — последним: margin-left:auto прижимает его вправо
@@ -1051,6 +1062,9 @@
       const topColor = this.view.flipped ? 'w' : 'b';
       fill($('#barTop'), topColor);
       fill($('#barBottom'), topColor === 'w' ? 'b' : 'w');
+      this.lastDiff = diff;
+      // шкала: в партии по сети — только материал, без подсказок движка
+      this.evalBar.update({ mode: this.S.get('evalBar'), pos, status: st, diff, flipped: this.view.flipped, noEngine: !!this.online && !st.over });
     }
 
     renderButtons() {
