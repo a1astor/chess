@@ -368,6 +368,8 @@
       $('#demoAll').addEventListener('click', async () => {
         for (const t of ['p', 'n', 'b', 'r', 'q', 'k']) { await app.demoCapture(t, vs.value, $('#demoColor').value); await sleep(150); }
       });
+      // гибель короля: мат ставят фигуры выбранного цвета
+      $('#demoMate').addEventListener('click', () => app.demoMate($('#demoColor').value));
       $('#setFile').addEventListener('change', async e => {
         const f = e.target.files[0]; e.target.value = '';
         if (f) this.loadUserSet(f.name, await readFile(f), true);

@@ -405,7 +405,8 @@
       this.checkSq = -1;
       this.arrows = [];
       this.marks = new Map();
-      this.fallen = -1;
+      this.fallen = -1;          // клетка короля, получившего мат: он лежит
+      this.fallenSide = 0;       // куда лежит: +1 — к вертикали h, −1 — к a (0 — по цвету: белые к a, чёрные к h)
       this.scenes = [];
       this.cinema = true;        // режиссура боя: камера, затемнение, стоп-кадры
       // свет и эффекты: тени фигур, отражения в блестящей доске (2.5D), ореол ярких частиц, дымка вдали (2.5D)
@@ -995,6 +996,11 @@
       items.sort((a, b) => (a.layer - b.layer) || (a.y - b.y) || (a.k - b.k));
       return items;
     }
+    /** Поворот лежащего короля (вокруг опоры) на экране: от стороны fallenSide с учётом переворота доски. */
+    fallenRot(color) {
+      const side = this.fallenSide || (color === 'w' ? -1 : 1);
+      return side * (this.flipped ? -1 : 1) * 1.35;
+    }
     /** Фигура, стоящая на клетке (не спрайт анимации). */
     _drawPiece(ctx, it) {
       const S = this.sq;
@@ -1002,10 +1008,11 @@
       const img = this.pieceImage(info.type, info.color);
       const c = this.center(it.sq);
       if (it.sq === this.fallen) {
+        // король, получивший мат, лежит прочь от шахующих и посерел (как в конце анимации мата)
         ctx.save();
         ctx.translate(c.x, c.y + S * 0.4);
-        ctx.rotate(info.color === 'w' ? -1.35 : 1.35);
-        ctx.drawImage(img, -S / 2, -S * 0.9, S, S);
+        ctx.rotate(this.fallenRot(info.color));
+        ctx.drawImage(LC.Anim && LC.Anim.fallenImage ? LC.Anim.fallenImage(img) : img, -S / 2, -S * 0.9, S, S);
         ctx.restore();
       } else if (it.sq === this.selected && LC.Gfx) {
         // выбранная фигура чуть приподнята над доской

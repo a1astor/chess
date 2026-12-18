@@ -185,7 +185,7 @@
 
     // наборы
     'sets.demoTitle': 'Просмотр анимаций взятия', 'sets.victim': 'Жертва', 'sets.attacker': 'Атакуют',
-    'sets.white': 'белые', 'sets.black': 'чёрные', 'sets.demoAll': '▶ Показать все анимации подряд',
+    'sets.white': 'белые', 'sets.black': 'чёрные', 'sets.demoAll': '▶ Показать все анимации подряд', 'sets.demoMate': '♚ Мат: гибель короля',
     'sets.ownTitle': 'Свой набор фигур',
     'sets.ownHelp': 'Набор — это JS-файл, который вызывает <code>LC.Sets.register({...})</code>: рисует фигуры (или подгружает картинки) и задаёт анимации взятия для каждой фигуры. Шаблон — <code>js/sets/_template.js</code>, подробности — в README.md.',
     'sets.load': '📂 Загрузить набор (.js)',
@@ -324,7 +324,7 @@
     'rep.noLines': 'No lines found', 'rep.addedN': 'Lines added: {n}',
 
     'sets.demoTitle': 'Capture animations', 'sets.victim': 'Victim', 'sets.attacker': 'Attacking',
-    'sets.white': 'White', 'sets.black': 'Black', 'sets.demoAll': '▶ Play all animations in a row',
+    'sets.white': 'White', 'sets.black': 'Black', 'sets.demoAll': '▶ Play all animations in a row', 'sets.demoMate': '♚ Checkmate: death of the king',
     'sets.ownTitle': 'Your own piece set',
     'sets.ownHelp': 'A set is a JS file that calls <code>LC.Sets.register({...})</code>: it draws the pieces (or loads pictures) and defines a capture animation for each piece. The template is <code>js/sets/_template.js</code>, details are in README.md.',
     'sets.load': '📂 Load a set (.js)',
@@ -475,7 +475,7 @@
     'rep.noLines': 'Keine Linien gefunden', 'rep.addedN': 'Hinzugefügte Linien: {n}',
 
     'sets.demoTitle': 'Schlaganimationen', 'sets.victim': 'Opfer', 'sets.attacker': 'Angreifer',
-    'sets.white': 'Weiß', 'sets.black': 'Schwarz', 'sets.demoAll': '▶ Alle Animationen nacheinander',
+    'sets.white': 'Weiß', 'sets.black': 'Schwarz', 'sets.demoAll': '▶ Alle Animationen nacheinander', 'sets.demoMate': '♚ Schachmatt: Tod des Königs',
     'sets.ownTitle': 'Eigenes Figurenset',
     'sets.ownHelp': 'Ein Set ist eine JS-Datei, die <code>LC.Sets.register({...})</code> aufruft: Sie zeichnet die Figuren (oder lädt Bilder) und legt für jede Figur eine Schlaganimation fest. Die Vorlage ist <code>js/sets/_template.js</code>, Details stehen in README.md.',
     'sets.load': '📂 Set laden (.js)',

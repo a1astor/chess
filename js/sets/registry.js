@@ -7,6 +7,7 @@
  *    captures: { p: async a => {...}, n: ..., 'q>k': ..., '*': ... },
  *    move: async a => {...},        // обычный ход (необязательно)
  *    promote: async (a, newType) => {...}, // превращение (необязательно)
+ *    mate: async a => {...},        // мат: гибель короля (необязательно, a.victim — король)
  *    boardTheme: { light: '#..', dark: '#..', frame: '#..' } // необязательно
  *  })
  *
@@ -120,6 +121,10 @@
     promoteFor(set) {
       for (const s of chain(set)) if (s.promote) return s.promote;
       return LC.Anim.Defaults.promote;
+    },
+    mateFor(set) {
+      for (const s of chain(set)) if (s.mate) return s.mate;
+      return LC.Anim.Defaults.mate;
     },
     boardTheme(set) {
       for (const s of chain(set)) if (s.boardTheme) return s.boardTheme;

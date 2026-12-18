@@ -985,7 +985,7 @@
 
   /* ------------------------------ Фракция ------------------------------ */
   K.faction({
-    id: 'tinpatrol', name: 'Звёздный патруль', trim: BLUE, keyCol: GOLD,
+    id: 'tinpatrol', name: 'Звёздный патруль', trim: BLUE, keyCol: GOLD, mate: T.mate,
     units: {
       p: {
         name: 'Заводной солдатик', scale: 0.93, draw: trooper,

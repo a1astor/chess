@@ -1069,8 +1069,134 @@
       });
       s.type = newType;
       s.scale = 1;
+    },
+
+    /**
+     * Мат: гибель короля. a.victim — король, a.attacker — фигура, объявившая мат (a.checkers — все шахующие),
+     * a.fallDir — куда король падает на экране (+1 вправо). В конце король лежит так же, как потом на доске:
+     * повёрнут на ±1.35 вокруг опоры и посерел (LC.Anim.FALLEN).
+     * Можно настроить, не переписывая всё (o): windup(a, k) — своё действие, пока король ждёт удара;
+     * fall — звук падения ('thud'); soul — цвет души; afterlife(a, k, dir) — что после смерти вместо души.
+     */
+    async mate(a, o) {
+      o = o || {};
+      const S = a.size, u = a.unit, k = a.victim, pp = k.puppet;
+      const chk = a.checkers && a.checkers.length ? a.checkers : (a.attacker ? [a.attacker] : []);
+      const dir = a.fallDir || (a.victimColor === 'w' ? -1 : 1);
+      const src = chk[0] || null;
+      a.focus([k].concat(chk), { zoom: 1.9, margin: { t: 2.1, b: 0.8, l: 1.1, r: 1.1 } });
+
+      // 1. Приговор: шахующие фигуры разгораются, от них к королю ползёт красный луч, у короля стучит сердце
+      const t0 = a.scene.time;
+      let beam = 0, beamAl = 1, beamHot = 0;
+      for (const c of chk) { c.glow = '#ff4a2e'; c.glowSize = 0; }
+      const offBeam = chk.length ? a.layer(ctx => {
+        if (beam <= 0 || beamAl <= 0.01) return;
+        const pulse = 0.72 + 0.28 * Math.sin((a.scene.time - t0) / 65);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (const c of chk) {
+          const x0 = c.x, y0 = c.y + S * 0.28, x1 = lerp(x0, k.x, beam), y1 = lerp(y0, k.y + S * 0.28, beam);
+          for (const [w, rgb, al] of [[0.34, '255,40,25', 0.16], [0.15, '255,80,50', 0.4], [0.05, '255,226,205', 0.95]]) {
+            ctx.strokeStyle = `rgba(${rgb},${al * beamAl * (beamHot > 0 ? 1 : pulse)})`;
+            ctx.lineWidth = S * w * (1 + beamHot * 1.6);
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }, 'under') : () => {};
+      const beat = () => a.tween(170, (e, t) => { k.scale = 1 + 0.05 * Math.sin(Math.PI * t); }, 'linear');
+      const heart = () => { a.sound('heartbeat'); a.ring(k.x, k.y + S * 0.33, { to: 36, color: '#ff3b2a', flat: true, alpha: 0.7, layer: 'under' }); return beat().then(() => a.wait(40)).then(beat); };
+      await a.all(
+        a.tween(950, (e, t) => {
+          beam = Ease.outCubic(Math.min(1, t / 0.5));
+          for (const c of chk) c.glowSize = 16 * u * Math.min(1, t * 2.5);
+          k.ox = Math.sin(t * 950 * 0.12) * (0.3 + 2.4 * t * t) * u;
+        }, 'linear'),
+        heart().then(() => a.wait(180)).then(heart),
+        pp ? pp.to({ head: { r: 0.14 }, body: { r: -0.05 }, armF: { r: 0.35 }, armB: { r: 0.55 } }, 520, 'outQuad') : null,
+        o.windup ? o.windup(a, k, dir) : null
+      );
+      k.ox = 0; k.scale = 1;
+
+      // 2. Удар: стоп-кадр, вспышка, искры; луч вспыхивает и гаснет, камера наезжает на короля
+      const hd = src ? a.dirTo(src, k) : { x: dir, y: 0 };
+      a.focus([k], { zoom: 1.8, margin: { t: 2.2, b: 0.9, l: 1.4, r: 1.4 } });
+      a.impact(k.x, k.y - S * 0.15, { power: 1.7, dir: { x: hd.x, y: hd.y }, target: k, slow: 420, color: '#ffd9cc' });
+      a.sound('hit');
+      a.sparks(k.x, k.y - S * 0.2, { count: 20, colors: ['#ffffff', '#ffc2ad', '#ff5a36'], angle: Math.atan2(hd.y, hd.x), spread: 2.2 });
+      const fade = a.tween(520, (e, t) => {
+        beamHot = 1 - t; beamAl = 1 - e;
+        for (const c of chk) c.glowSize = 16 * u * (1 - e);
+      }, 'inQuad').then(() => { offBeam(); for (const c of chk) { c.glow = null; c.glowSize = 0; } });
+
+      // 3. Падение: качнулся, опрокинулся прочь от удара, ударился о доску; бьёт колокол
+      k.pivotY = 0.4;
+      await a.tween(210, e => { k.rot = -dir * 0.15 * e; }, 'outQuad');
+      if (pp) pp.fall(dir, 760);
+      a.sound('whoosh');
+      let landed = false;
+      await a.tween(760, (e, t) => {
+        k.rot = lerp(-dir * 0.15, dir * 1.35, e);
+        if (!landed && t > 0.36) {
+          landed = true;
+          const hx = k.x + dir * S * 0.72, hy = k.y + S * 0.3;
+          a.sound(o.fall || 'thud'); a.sound('knell');
+          a.shake(7, 340, { x: 0, y: 1 });
+          a.smoke(hx, hy, { count: 12, speed: 60, size: 8, colors: ['rgba(140,120,95,0.5)', 'rgba(175,155,125,0.45)'] });
+          a.ring(k.x + dir * S * 0.4, k.y + S * 0.36, { to: 70, color: 'rgba(255,255,255,0.55)', flat: true, ms: 600 });
+        }
+      }, 'outBounce');
+
+      // 4. Смерть: король сереет, кукла обмякает и перестаёт дышать; душа поднимается и тает
+      const ash = a.tween(800, e => {
+        k.tint = FALLEN.tint; k.tintAmount = FALLEN.amount * e;
+        if (pp) pp.life = 1 - e;
+      }, 'inOutQuad');
+      const limp = pp ? a.wait(250).then(() => pp.rest(900, 'inOutSine')) : null;
+      const after = o.afterlife ? o.afterlife(a, k, dir) : soul(a, k, dir, o.soul);
+      a.wait(900).then(() => a.unfocus());
+      await a.all(ash, limp, after, fade);
+      k.tint = FALLEN.tint; k.tintAmount = FALLEN.amount; k.rot = dir * 1.35;
     }
   };
+
+  /** Король, павший от мата: пепельный оттенок (в анимации и потом на доске). */
+  const FALLEN = { tint: '#4f4b57', amount: 0.42 };
+  const fallenCache = new WeakMap();
+  /** Картинка фигуры в оттенке павшего короля (как спрайт с tint FALLEN в конце анимации мата). */
+  function fallenImage(img) {
+    let c = fallenCache.get(img);
+    if (c && c.width === img.width && c.height === img.height) return c;
+    c = tinted({}, img, FALLEN.tint, FALLEN.amount);
+    fallenCache.set(img, c);
+    return c;
+  }
+  /** Куда падает король, получивший мат: прочь от шахующих фигур. +1 — к вертикали h, −1 — к вертикали a.
+   *  Если шахуют с той же вертикали — белые к a, чёрные к h. */
+  function fallSide(ksq, checkers, color) {
+    let s = 0;
+    for (const sq of checkers || []) s += Math.sign((ksq & 7) - (sq & 7));
+    return s > 0 ? 1 : s < 0 ? -1 : (color === 'w' ? -1 : 1);
+  }
+
+  /** Душа: светлый силуэт встаёт из лежащего тела, поднимается, растёт и тает (невысоко — на последней
+   *  горизонтали над королём мало места). */
+  function soul(a, k, dir, color) {
+    const S = a.size, u = a.unit, col = color || '#e4f1ff';
+    const g = a.addSprite({ type: k.type, color: k.color, x: k.x, y: k.y, layer: 3 });
+    Object.assign(g, { tint: col, tintAmount: 0.82, alpha: 0, glow: rgbaHex(col, 0.9), glowSize: 14 * u, shadow: false, trail: false, pivotY: 0.4, rot: k.rot });
+    a.sound('soul');
+    return a.wait(120).then(() => a.tween(1500, (e, t) => {
+      g.rot = k.rot * (1 - Ease.outCubic(Math.min(1, t / 0.4)));
+      g.z = S * 0.75 * Ease.inOutSine(t);
+      g.ox = Math.sin(t * 9) * 3 * u * t;
+      g.scale = 1 + 0.22 * Ease.inQuad(t);
+      g.alpha = t < 0.2 ? 0.62 * t / 0.2 : 0.62 * (1 - Ease.inQuad((t - 0.2) / 0.8));
+      if (Math.random() < 0.35) a.emit({ x: g.x + g.ox + rand(-0.2, 0.2) * S, y: g.y - g.z - rand(0, 0.5) * S, vx: rand(-10, 10) * u, vy: rand(-55, -25) * u, size: rand(1.4, 2.6) * u, color: col, shape: 'glow', blend: 'lighter', life: 700 });
+    }, 'linear')).then(() => a.removeSprite(g));
+  }
 
   /* ======================================================================
    *  Проигрывание хода на доске (используется контроллером).
@@ -1140,6 +1266,44 @@
     view.finishScene(scene);
   }
 
+  /* ======================================================================
+   *  Мат: гибель короля на клетке ksq. view.board — позиция после матующего хода.
+   *  opts.checkers — клетки шахующих фигур, opts.speed — скорость.
+   *  Набор может задать свою гибель: set.mate = async a => {...} (см. Defaults.mate).
+   *  После анимации король лежит: view.fallen = ksq, view.fallenSide = fallSide(...).
+   * ====================================================================== */
+  async function playMate(view, ksq, opts) {
+    opts = opts || {};
+    const set = LC.Sets.current();
+    const scene = view.newScene();
+    const ki = LC.pieceInfo(view.board[ksq]);
+    if (!ki) { view.finishScene(scene); return; }
+    const kc = view.center(ksq);
+    scene.hidden.add(ksq);
+    const king = scene.addSprite({ type: ki.type, color: ki.color, x: kc.x, y: kc.y, layer: 1 });
+    const checkers = [];
+    for (const sq of opts.checkers || []) {
+      const ci = LC.pieceInfo(view.board[sq]);
+      if (!ci) continue;
+      const c = view.center(sq);
+      scene.hidden.add(sq);
+      checkers.push(scene.addSprite({ type: ci.type, color: ci.color, x: c.x, y: c.y, layer: 2 }));
+    }
+    const src = checkers[0] || null;
+    const from = src ? { x: src.x, y: src.y } : kc;
+    const api = makeApi(scene, { move: null, attacker: src, victim: king, from, to: from, victimAt: kc });
+    api.checkers = checkers;
+    api.fallDir = fallSide(ksq, opts.checkers, ki.color) * (view.flipped ? -1 : 1);
+    if (opts.speed) scene.speed = opts.speed;
+    view.requestRender();
+    try {
+      await withTimeout(Promise.resolve(LC.Sets.mateFor(set)(api)), 15000);
+    } catch (e) {
+      console.error('Ошибка в анимации мата набора «' + set.id + '»:', e);
+    }
+    view.finishScene(scene);
+  }
+
   /** Кадр камеры, в который помещаются точки pts (o.margin — поля в клетках, o.zoom — наибольшее увеличение). */
   function frameOf(view, pts, o) {
     o = o || {};
@@ -1162,5 +1326,5 @@
     return Promise.race([p, new Promise(r => setTimeout(r, ms))]);
   }
 
-  LC.Anim = { Ease, Sprite, Scene, makeApi, playMove, Defaults, Decals, seeded, lerp, clamp, rand };
+  LC.Anim = { Ease, Sprite, Scene, makeApi, playMove, playMate, Defaults, Decals, FALLEN, fallenImage, fallSide, soul, seeded, lerp, clamp, rand };
 })(typeof window !== 'undefined' ? window : globalThis);

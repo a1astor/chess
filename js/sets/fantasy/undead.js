@@ -810,6 +810,7 @@
     id: 'undead',
     name: 'Нежить',
     trim: '#8a5cd0',
+    soul: SOUL,   // душа короля-лича при мате — бледно-зелёная
     units: {
       p: {
         name: 'Скелет', scale: 0.88, draw: skeleton,
