@@ -326,13 +326,9 @@
     if (lk) stroke(c, `rgba(40,90,30,${0.55 * lk})`, 0.0035, q => { for (const [x, y, a] of mant) sh.line(q, [x, y, x + Math.cos(a) * 0.055, y + Math.sin(a) * 0.055]); });
     at('head');
     elfHead(c, 0, -0.16, 0.074, { hair: HAIR_S, eye: '#3f9a5a' });
-    limb(c, BARK, 0.014, [-0.045, -0.225, -0.08, -0.3, -0.07, -0.35]);
-    limb(c, BARK, 0.011, [-0.075, -0.29, -0.12, -0.32]);
-    limb(c, BARK, 0.014, [0.045, -0.225, 0.08, -0.3, 0.07, -0.35]);
-    limb(c, BARK, 0.011, [0.075, -0.29, 0.12, -0.32]);
-    paint(c, LEAF_L, q => { [-0.06, -0.02, 0.02, 0.06].forEach((x, i) => leaf(q, x, -0.225 - Math.abs(x) * 0.2, 0.045, -PI / 2 + (i - 1.5) * 0.45, 0.011)); }, { lw: 0.008 });
-    // цветы в венке
-    for (const [x, y] of [[-0.085, -0.245], [0.088, -0.25], [0.0, -0.262]]) {
+    // лиственная митра с косой прорезью, как у шахматного слона; цветы на ободе
+    P.mitre(c, LEAF, 0, -0.2, 0.082, 0.215, { trim: GREEN_D, band: BARK, ball: '#ffd6e8', mat: 'leaves' });
+    for (const [x, y] of [[-0.055, -0.212], [0.055, -0.212], [0.0, -0.212]]) {
       paint(c, '#ffd6e8', q => { for (let k = 0; k < 5; k++) { const an = k * PI * 0.4 - PI / 2; sh.circle(q, x + Math.cos(an) * 0.009, y + Math.sin(an) * 0.009, 0.0075); } }, { lw: 0.005, tex: false, bevel: 0.004 });
       paint(c, '#f5d74a', q => sh.circle(q, x, y, 0.005), { lw: 0.003, tex: false, bevel: false });
     }
@@ -393,11 +389,13 @@
     at('armF', 'weapon');
     if (!o.bare) { c.save(); c.translate(TR_SH[0], TR_SH[1]); c.rotate(TR_REST); branchArm(c, TR_LEN); c.restore(); }
     at('head');
-    blob(c, GREEN, [[-0.15, -0.22, 0.12], [0, -0.3, 0.15], [0.15, -0.23, 0.12], [-0.08, -0.37, 0.1], [0.09, -0.38, 0.1], [0, -0.17, 0.11]], 'leaves');
-    paint(c, LEAF, q => { sh.circle(q, -0.12, -0.3, 0.06); sh.circle(q, -0.02, -0.4, 0.055); sh.circle(q, 0.08, -0.32, 0.05); }, { line: false, mat: 'leaves' });
-    paint(c, LEAF_L, q => { sh.circle(q, -0.13, -0.32, 0.028); sh.circle(q, -0.03, -0.42, 0.025); }, { line: false, bevel: false });
-    paint(c, '#ffd6e8', q => { [[-0.17, -0.2], [0.13, -0.28], [0.02, -0.25], [0.16, -0.17]].forEach(([x, y]) => sh.circle(q, x, y, 0.014)); }, { lw: 0.008 });
-    c.fillStyle = '#f5d74a'; c.beginPath(); [[-0.17, -0.2], [0.13, -0.28], [0.02, -0.25], [0.16, -0.17]].forEach(([x, y]) => sh.circle(c, x, y, 0.005)); c.fill();
+    // крона подстрижена крепостной стеной с зубцами, как у шахматной ладьи
+    const crown = q => { q.moveTo(-0.2, -0.29); q.lineTo(0.2, -0.29); q.lineTo(0.22, -0.17); q.quadraticCurveTo(0.2, -0.12, 0.15, -0.13); q.quadraticCurveTo(0, -0.1, -0.15, -0.13); q.quadraticCurveTo(-0.2, -0.12, -0.22, -0.17); q.closePath(); };
+    P.merlons(c, GREEN, -0.2, 0.2, -0.285, 0.095, 4, { mat: 'leaves' });
+    paint(c, GREEN, crown, { mat: 'leaves' });
+    paint(c, LEAF, q => { sh.ell(q, -0.1, -0.245, 0.07, 0.03); sh.ell(q, 0.09, -0.25, 0.06, 0.026); for (let i = 0; i < 4; i++) { const x = -0.2 + i * 0.8 / 7 + 0.4 / 14; sh.ell(q, x, -0.345, 0.018, 0.022); } }, { line: false, mat: 'leaves' });
+    paint(c, '#ffd6e8', q => { [[-0.17, -0.18], [0.13, -0.2], [0.02, -0.24], [0.17, -0.15], [-0.06, -0.33]].forEach(([x, y]) => sh.circle(q, x, y, 0.014)); }, { lw: 0.008 });
+    c.fillStyle = '#f5d74a'; c.beginPath(); [[-0.17, -0.18], [0.13, -0.2], [0.02, -0.24], [0.17, -0.15], [-0.06, -0.33]].forEach(([x, y]) => sh.circle(c, x, y, 0.005)); c.fill();
     at('body');
     stroke(c, 'rgba(30,18,8,0.9)', 0.018, q => { sh.line(q, [-0.08, -0.06, -0.02, -0.03]); sh.line(q, [0.08, -0.06, 0.02, -0.03]); });
     P.glowEyes(c, 0, 0.0, 0.048, 0.016, '#d8ff6a');
@@ -456,13 +454,9 @@
     c.save(); c.translate(0, -0.045); c.rotate(-PI / 2); paint(c, SILVER, q => crescent(q, 0, 0, 0.016), { lw: 0.006 }); c.restore();
     at('head');
     elfHead(c, 0, -0.16, 0.074, { hair: HAIR_S, eye: '#5a7ad0' });
-    // венец: цепочка по лбу с лунным камнем
-    stroke(c, '#c9d4e0', 0.004, q => { q.moveTo(-0.07, -0.2); q.quadraticCurveTo(0, -0.17, 0.07, -0.2); });
-    paint(c, MOON, q => { q.moveTo(0, -0.192); q.quadraticCurveTo(0.009, -0.182, 0, -0.17); q.quadraticCurveTo(-0.009, -0.182, 0, -0.192); q.closePath(); }, { lw: 0.004, mat: 'metal', tex: false, bevel: 0.003 });
-    c.save(); c.translate(0, -0.235); c.rotate(-PI / 2);
-    paint(c, SILVER, q => crescent(q, 0, 0, 0.034), { lw: 0.01 });
-    c.restore();
-    glow(c, 0, -0.24, 0.04, MOON, 0.7);
+    // серебряная корона с шариками на зубцах, как у шахматного ферзя, с лунным камнем
+    glow(c, 0, -0.29, 0.06, MOON, 0.6);
+    P.crown(c, SILVER, -0.215, 0.074, 0.115, 5, MOON);
   }
 
   const KG = [-0.235, 0.055];
@@ -516,14 +510,14 @@
     [-1, 1].forEach(sg => {
       limb(c, GOLD, 0.016, [sg * 0.045, -0.235, sg * 0.08, -0.3, sg * 0.07, -0.37]);
       limb(c, GOLD, 0.012, [sg * 0.08, -0.29, sg * 0.13, -0.33]);
-      limb(c, GOLD, 0.012, [sg * 0.076, -0.33, sg * 0.04, -0.39]);
       paint(c, LEAF, q => { leaf(q, sg * 0.06, -0.235, 0.045, sg > 0 ? -0.2 : PI + 0.2, 0.011); leaf(q, sg * 0.055, -0.24, 0.04, sg > 0 ? -0.9 : PI + 0.9, 0.01); }, { lw: 0.007 });
     });
     stroke(c, OUT, 0.028, q => { q.moveTo(-0.075, -0.215); q.quadraticCurveTo(0, -0.255, 0.075, -0.215); });
     stroke(c, GOLD, 0.02, q => { q.moveTo(-0.075, -0.215); q.quadraticCurveTo(0, -0.255, 0.075, -0.215); });
     stroke(c, 'rgba(255,250,220,0.7)', 0.005, q => { q.moveTo(-0.07, -0.222); q.quadraticCurveTo(0, -0.26, 0.07, -0.222); });
-    paint(c, '#5fe08a', q => sh.poly(q, [0, -0.262, 0.016, -0.24, 0, -0.218, -0.016, -0.24]), { lw: 0.009, mat: 'metal', tex: false });
     for (const sg of [-1, 1]) paint(c, '#5fe08a', q => sh.circle(q, sg * 0.045, -0.226, 0.007), { lw: 0.005, mat: 'metal', tex: false, bevel: 0.004 });
+    // золотой крест над венцом, как у шахматного короля
+    P.cross(c, GOLD, 0, -0.238, 0.17, '#5fe08a');
   }
 
   /* ------------------------- Анимации взятия ------------------------- */

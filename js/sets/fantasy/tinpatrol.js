@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   const LC = root.LC, K = LC.Fantasy, T = K.Tin;
-  const { sh, paint, stroke, glow, PI, OUT, at } = K;
+  const { sh, paint, stroke, glow, PI, OUT, at, part: P } = K;
   const { SILVER, SEAM, BLUE, RED, YEL, LAMP, GOLD, DARK, CREAM, GLASS, ROD } = T.C;
   const { drawCoil, star, windKey, bellows, claw, antenna, wheel, band, pop, screws, faceDown, springBurst } = T;
   const CORK = '#c8955a';
@@ -37,15 +37,6 @@
     paint(c, col || RED, q => sh.circle(q, x, y, r), { lw: 0.012 });
     K.rivet(c, x, y, r * 0.32);
   }
-  /** Стеклянный колпак: прозрачная заливка, контур и блики. */
-  function bubble(c, x, y, r) {
-    c.fillStyle = 'rgba(205,232,255,0.24)';
-    c.beginPath(); sh.circle(c, x, y, r); c.fill();
-    c.lineWidth = K.olw(c, K.LW); c.strokeStyle = OUT; c.stroke();
-    stroke(c, 'rgba(255,255,255,0.85)', r * 0.12, q => q.arc(x, y, r * 0.76, PI * 1.08, PI * 1.42));
-    c.fillStyle = 'rgba(255,255,255,0.9)'; c.beginPath(); sh.circle(c, x - r * 0.25, y - r * 0.72, r * 0.07); c.fill();
-  }
-
   function boxLeg(c, x0, x1, top, wide) {
     top = top || 0.18;
     paint(c, SILVER, q => sh.rrect(q, x0, top, x1, 0.31, 0.012));
@@ -157,18 +148,13 @@
     at('handF');
     claw(c, -0.174, 0.058, 0.55, DARK, RED);
     at('head');
-    paint(c, DARK, q => sh.rrect(q, -0.026, -0.105, 0.026, -0.07, 0.008), { lw: 0.011 });
-    for (const sg of [-1, 1]) paint(c, RED, q => sh.circle(q, sg * 0.083, -0.16, 0.021), { lw: 0.011 });
-    const hd = q => sh.rrect(q, -0.082, -0.235, 0.082, -0.088, 0.05);
-    paint(c, SILVER, hd);
-    K.hem(c, hd, SEAM, 0.007);
-    paint(c, GLASS, q => sh.rrect(q, -0.066, -0.192, 0.066, -0.134, 0.028), { lw: 0.011 });
-    for (const x of [-0.03, 0.03]) eye(c, x, -0.163, 0.021);
-    grille(c, -0.034, -0.124, 0.034, -0.1);
+    // жестяная голова коня, как у шахматного коня
+    paint(c, DARK, q => sh.rrect(q, -0.03, -0.105, 0.05, -0.07, 0.008), { lw: 0.011 });
+    T.horse(c, 0.0, -0.08, 1.0, { body: SILVER, mane: RED, trim: SEAM, bridle: BLUE, stud: GOLD });
     at('ant');
-    drawCoil(c, 0, -0.232, 0, -0.302, 3, 0.012, 0.008);
-    glow(c, 0, -0.315, 0.045, '#ffe066', 0.55);
-    paint(c, YEL, q => sh.circle(q, 0, -0.315, 0.018), { lw: 0.01, bevel: 0.005 });
+    drawCoil(c, 0.042, -0.26, 0.055, -0.31, 2, 0.01, 0.007);
+    glow(c, 0.056, -0.322, 0.04, '#ffe066', 0.55);
+    paint(c, YEL, q => sh.circle(q, 0.056, -0.322, 0.015), { lw: 0.009, bevel: 0.005 });
   }
 
   // Слон — лучемётчик
@@ -210,16 +196,14 @@
     at('handF');
     claw(c, -0.164, 0.066, 0.55, DARK, RED);
     at('head');
-    const hd = q => sh.rrect(q, -0.058, -0.205, 0.058, -0.092, 0.024);
-    paint(c, SILVER, hd);
-    K.hem(c, hd, SEAM, 0.006);
+    // шлем-митра с косой прорезью, как у шахматного слона
+    P.mitre(c, SILVER, 0, -0.094, 0.066, 0.25, { trim: SEAM, band: RED, ball: RED, slit: DARK });
     paint(c, GLASS, q => sh.rrect(q, -0.05, -0.172, 0.05, -0.142, 0.014), { lw: 0.01 });
     glow(c, -0.01, -0.157, 0.06, '#6ff0ff', 0.6);
     stroke(c, '#9ff6ff', 0.01, q => sh.line(q, [-0.038, -0.157, 0.026, -0.157]));
     stroke(c, 'rgba(20,24,40,0.6)', 0.006, q => { for (const x of [-0.024, -0.008, 0.008, 0.024]) sh.line(q, [x, -0.128, x, -0.108]); });
-    bubble(c, 0, -0.152, 0.1);
     at('ant');
-    antenna(c, 0.0, -0.252, 0.016, -0.31, RED, '#ff6a5a');
+    glow(c, 0, -0.36, 0.045, '#ff6a5a', 0.55);
   }
 
   // Ладья — жестяной танк
@@ -245,22 +229,20 @@
     at('barrel', 'cork');
     paint(c, CORK, q => sh.poly(q, [-0.372, 0.034, -0.346, 0.03, -0.346, 0.07, -0.372, 0.066]), { lw: 0.01 });
     at('pilot');
-    const ph = q => sh.rrect(q, -0.042, -0.125, 0.042, -0.03, 0.02);
+    const ph = q => sh.rrect(q, -0.042, -0.19, 0.042, -0.06, 0.02);
     paint(c, SILVER, ph);
-    paint(c, GLASS, q => sh.rrect(q, -0.034, -0.103, 0.034, -0.068, 0.012), { lw: 0.009 });
-    for (const x of [-0.016, 0.016]) eye(c, x, -0.086, 0.011);
+    paint(c, GLASS, q => sh.rrect(q, -0.034, -0.168, 0.034, -0.133, 0.012), { lw: 0.009 });
+    for (const x of [-0.016, 0.016]) eye(c, x, -0.151, 0.011);
     at('ant');
-    antenna(c, 0.018, -0.122, 0.034, -0.185, RED, '#ff6a5a');
+    antenna(c, 0.018, -0.187, 0.034, -0.25, RED, '#ff6a5a');
     at('turret');
-    const tu = q => {
-      q.moveTo(-0.13, 0.112); q.lineTo(-0.122, 0.03); q.quadraticCurveTo(-0.112, -0.03, -0.045, -0.034);
-      q.lineTo(0.06, -0.034); q.quadraticCurveTo(0.13, -0.03, 0.136, 0.03); q.lineTo(0.142, 0.112); q.closePath();
-    };
+    // башня-крепость с зубцами, как у шахматной ладьи
+    const tu = q => sh.poly(q, [-0.13, 0.112, -0.124, -0.03, 0.13, -0.03, 0.142, 0.112]);
     paint(c, SILVER, tu);
     K.hem(c, tu, SEAM, 0.008);
+    P.merlons(c, SILVER, -0.142, 0.148, -0.026, 0.07, 4, { lw: 0.012 });
     paint(c, RED, q => sh.rect(q, -0.128, 0.064, 0.14, 0.09), { lw: 0.011 });
     for (const x of [-0.09, 0.0, 0.09]) K.rivet(c, x, 0.077, 0.006);
-    paint(c, DARK, q => sh.ell(q, 0.0, -0.034, 0.052, 0.012), { lw: 0.01 });
     paint(c, GLASS, q => sh.rrect(q, -0.1, 0.0, -0.06, 0.04, 0.01), { lw: 0.009 });
   }
 
@@ -299,13 +281,14 @@
     claw(c, -0.138, 0.108, 0.3, DARK, RED);
     at('head');
     paint(c, SILVER, q => sh.rrect(q, -0.098, -0.128, 0.098, -0.1, 0.01), { lw: 0.011 });
-    const cone = q => { q.moveTo(-0.092, -0.118); q.bezierCurveTo(-0.09, -0.24, -0.032, -0.33, 0, -0.372); q.bezierCurveTo(0.032, -0.33, 0.09, -0.24, 0.092, -0.118); q.closePath(); };
+    const cone = q => { q.moveTo(-0.092, -0.118); q.bezierCurveTo(-0.092, -0.2, -0.07, -0.24, -0.06, -0.25); q.lineTo(0.06, -0.25); q.bezierCurveTo(0.07, -0.24, 0.092, -0.2, 0.092, -0.118); q.closePath(); };
     paint(c, RED, cone);
-    stroke(c, 'rgba(255,220,210,0.55)', 0.008, q => { q.moveTo(-0.06, -0.14); q.bezierCurveTo(-0.058, -0.23, -0.025, -0.3, -0.006, -0.34); });
+    stroke(c, 'rgba(255,220,210,0.55)', 0.008, q => { q.moveTo(-0.06, -0.14); q.bezierCurveTo(-0.062, -0.19, -0.05, -0.22, -0.04, -0.235); });
     for (const x of [-0.032, 0.03]) eye(c, x, -0.18, 0.021);
     grille(c, -0.036, -0.148, 0.032, -0.127);
-    glow(c, 0, -0.376, 0.04, '#ffe066', 0.5);
-    paint(c, YEL, q => sh.circle(q, 0, -0.376, 0.014), { lw: 0.009, bevel: 0.004 });
+    // корона с шариками на зубцах, как у шахматного ферзя
+    glow(c, 0, -0.33, 0.06, '#ffe066', 0.45);
+    P.crown(c, GOLD, -0.27, 0.07, 0.11, 5, YEL);
   }
 
   // Ускоритель-шутиха для «Обратного отсчёта»
@@ -401,17 +384,15 @@
     paint(c, GLASS, q => sh.rrect(q, -0.086, -0.235, 0.086, -0.16, 0.026), { lw: 0.012 });
     for (const x of [-0.04, 0.04]) eye(c, x, -0.198, 0.025);
     grille(c, -0.056, -0.146, 0.056, -0.11);
-    paint(c, BLUE, q => { q.moveTo(-0.112, -0.258); q.lineTo(-0.104, -0.31); q.quadraticCurveTo(0, -0.34, 0.104, -0.31); q.lineTo(0.112, -0.258); q.closePath(); }, { lw: 0.012 });
-    paint(c, DARK, q => sh.rect(q, -0.114, -0.276, 0.114, -0.252), { lw: 0.011 });
-    paint(c, DARK, q => sh.poly(q, [-0.112, -0.264, -0.168, -0.246, -0.152, -0.236, -0.1, -0.246]), { lw: 0.01 });
-    paint(c, GOLD, q => star(q, -0.025, -0.298, 0.024, 0.01, 5), { lw: 0.009 });
+    // корона с крестом, как у шахматного короля
+    P.kingCrown(c, GOLD, 0, -0.262, 0.092, 0.075, { cap: BLUE, capMat: 'tin', gem: RED, gem2: LAMP, cross: 0.12, crossGem: RED });
     at('dish');
-    K.limb(c, ROD, 0.012, [0.06, -0.31, 0.06, -0.36]);
-    paint(c, SILVER, q => sh.ell(q, 0.06, -0.372, 0.058, 0.021), { lw: 0.011 });
-    paint(c, '#9aa4b2', q => sh.ell(q, 0.06, -0.377, 0.042, 0.012), { lw: 0.008, tex: false });
-    K.limb(c, ROD, 0.007, [0.06, -0.377, 0.06, -0.402]);
-    glow(c, 0.06, -0.406, 0.03, '#ff6a5a', 0.6);
-    paint(c, RED, q => sh.circle(q, 0.06, -0.406, 0.011), { lw: 0.008 });
+    K.limb(c, ROD, 0.012, [0.105, -0.24, 0.135, -0.25, 0.135, -0.3]);
+    paint(c, SILVER, q => sh.ell(q, 0.135, -0.312, 0.048, 0.018), { lw: 0.011 });
+    paint(c, '#9aa4b2', q => sh.ell(q, 0.135, -0.316, 0.034, 0.01), { lw: 0.008, tex: false });
+    K.limb(c, ROD, 0.007, [0.135, -0.316, 0.135, -0.338]);
+    glow(c, 0.135, -0.342, 0.03, '#ff6a5a', 0.6);
+    paint(c, RED, q => sh.circle(q, 0.135, -0.342, 0.01), { lw: 0.008 });
   }
   function epaulette(c, x) {
     stroke(c, GOLD, 0.008, q => { for (let i = -2; i <= 2; i++) sh.line(q, [x + i * 0.014, -0.06, x + i * 0.016, -0.036]); });
@@ -867,12 +848,12 @@
     await a.all(K.walk(a, s, st.x, st.y, { waddle: 0.05 }), K.faceDir(a, s, dir));
     // радар крутится, волны бегут к жертве
     a.sound('beep');
-    const dp = K.world(a, s, 0.06, -0.4, 'dish');
+    const dp = K.world(a, s, 0.135, -0.34, 'dish');
     pop(a, dp.x, dp.y - S * 0.12, 'fx.beep', 'Бип-бип!', '#ffe066');
     let radar = 1;
     const offW = a.layer(ctx => {
       if (radar <= 0.01) return;
-      const p = pp ? K.world(a, s, 0.06, -0.38, 'dish') : K.world(a, s, 0.06, -0.38);
+      const p = pp ? K.world(a, s, 0.135, -0.32, 'dish') : K.world(a, s, 0.135, -0.32);
       const tx = v.x, ty = v.y - S * 0.1, d = Math.hypot(tx - p.x, ty - p.y);
       ctx.translate(p.x, p.y); ctx.rotate(Math.atan2(ty - p.y, tx - p.x));
       ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
@@ -947,17 +928,17 @@
       },
       n: {
         name: 'Попрыгун на пружине', draw: pogo,
-        rig: { gait: 'glide', jiggle: { ant: 2.2 }, spin: { key: 'flip' }, bones: { spring: [0, 0.33], body: [0, 0.135], head: [0, -0.085], ant: [0, -0.232, 'head'], armF: [-0.105, -0.01], handF: [-0.172, 0.05], armB: [0.105, -0.01], key: [0.17, 0.012, 'body'] } }
+        rig: { gait: 'glide', jiggle: { ant: 2.2 }, spin: { key: 'flip' }, bones: { spring: [0, 0.33], body: [0, 0.135], head: [0, -0.085], ant: [0.042, -0.26, 'head'], armF: [-0.105, -0.01], handF: [-0.172, 0.05], armB: [0.105, -0.01], key: [0.17, 0.012, 'body'] } }
       },
       b: {
         name: 'Лучемётчик', draw: gunner,
-        rig: { jiggle: { ant: 1.6 }, spin: { key: 'flip' }, bones: { legF: [-0.042, 0.17], legB: [0.042, 0.17], body: [0, 0.17], head: [0, -0.07], ant: [0.0, -0.252, 'head'], armF: [-0.1, -0.035], handF: [-0.16, 0.062], armB: [0.1, -0.035], key: [0.19, 0.03, 'body'] } }
+        rig: { jiggle: { ant: 1.6 }, spin: { key: 'flip' }, bones: { legF: [-0.042, 0.17], legB: [0.042, 0.17], body: [0, 0.17], head: [0, -0.07], ant: [0.0, -0.36, 'head'], armF: [-0.1, -0.035], handF: [-0.16, 0.062], armB: [0.1, -0.035], key: [0.19, 0.03, 'body'] } }
       },
       r: {
         name: 'Жестяной танк', draw: tank,
         rig: {
           gait: 'heavy', stride: 0.5, jiggle: { ant: 2 }, spin: { key: 'flip', w1: 'roll', w2: 'roll', w3: 'roll', w4: 'roll' },
-          bones: { w1: [-0.19, 0.276], w2: [-0.065, 0.276], w3: [0.06, 0.276], w4: [0.178, 0.276], body: [0, 0.3], turret: [0, 0.11, 'body'], barrel: [-0.1, 0.05, 'turret'], pilot: [0, -0.034, 'turret'], ant: [0.018, -0.122, 'pilot'], key: [0.288, 0.165, 'body'] }
+          bones: { w1: [-0.19, 0.276], w2: [-0.065, 0.276], w3: [0.06, 0.276], w4: [0.178, 0.276], body: [0, 0.3], turret: [0, 0.11, 'body'], barrel: [-0.1, 0.05, 'turret'], pilot: [0, -0.034, 'turret'], ant: [0.018, -0.187, 'pilot'], key: [0.288, 0.165, 'body'] }
         }
       },
       q: {
@@ -966,7 +947,7 @@
       },
       k: {
         name: 'Робот-командир', draw: commander,
-        rig: { spin: { key: 'flip', dish: 'turn' }, bones: { legF: [-0.068, 0.2], legB: [0.068, 0.2], body: [0, 0.2], head: [0, -0.095], dish: [0.06, -0.36, 'head'], armF: [-0.145, -0.045], handF: [-0.186, 0.098], armB: [0.145, -0.045], key: [0.22, 0.0, 'body'] } }
+        rig: { spin: { key: 'flip', dish: 'turn' }, bones: { legF: [-0.068, 0.2], legB: [0.068, 0.2], body: [0, 0.2], head: [0, -0.095], dish: [0.135, -0.3, 'head'], armF: [-0.145, -0.045], handF: [-0.186, 0.098], armB: [0.145, -0.045], key: [0.22, 0.0, 'body'] } }
       }
     },
     captures: { p: trooperCapture, n: pogoCapture, b: gunnerCapture, r: tankCapture, q: rocketCapture, k: commanderCapture }

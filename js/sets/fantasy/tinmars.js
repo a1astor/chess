@@ -11,7 +11,7 @@
 (function (root) {
   'use strict';
   const LC = root.LC, K = LC.Fantasy, T = K.Tin;
-  const { sh, paint, stroke, glow, PI, OUT, at } = K;
+  const { sh, paint, stroke, glow, PI, OUT, at, part: P } = K;
   const { MRED, NAVY, MSIL, MGOLD, MGLASS, GREEN, PINK, DARK, ROD, CREAM, GOLD } = T.C;
   const { gear, windKey, bellows, claw, antenna, wheel, band, pop, screws, faceDown, springBurst, leavePad } = T;
 
@@ -145,14 +145,15 @@
     paint(c, NAVY, q => sh.ell(q, 0, -0.026, 0.16, 0.034), { lw: 0.011 });
     for (const x of [-0.12, 0.12]) K.rivet(c, x, -0.02, 0.0065, MSIL);
     at('head');
-    c.save(); c.translate(0, -0.012); c.scale(0.56, 0.56); martianHead(c); c.restore();
-    c.fillStyle = 'rgba(190,255,215,0.22)';
-    const dome = q => { q.moveTo(-0.104, -0.026); q.ellipse(0, -0.026, 0.104, 0.118, 0, PI, 0); q.closePath(); };
+    // под колпаком — жестяной конь, как у шахматного коня
+    T.horse(c, 0.01, -0.02, 0.86, { body: '#e4e8ec', mane: MRED, trim: MSIL, bridle: NAVY, stud: MGOLD });
+    c.fillStyle = 'rgba(190,255,215,0.14)';
+    const dome = q => { q.moveTo(-0.13, -0.026); q.ellipse(0, -0.026, 0.13, 0.215, 0, PI, 0); q.closePath(); };
     c.beginPath(); dome(c); c.fill();
     c.lineWidth = K.olw(c, K.LW); c.strokeStyle = OUT; c.stroke();
-    stroke(c, 'rgba(255,255,255,0.85)', 0.01, q => q.ellipse(0, -0.026, 0.078, 0.09, 0, PI * 1.12, PI * 1.42));
+    stroke(c, 'rgba(255,255,255,0.85)', 0.01, q => q.ellipse(0, -0.026, 0.1, 0.17, 0, PI * 1.12, PI * 1.38));
     at('ant');
-    antenna(c, 0, -0.142, 0.012, -0.212, GREEN, '#7dff5a');
+    antenna(c, 0, -0.239, 0.012, -0.3, GREEN, '#7dff5a');
   }
 
   // Слон — робот-гипнотизёр
@@ -187,8 +188,8 @@
     claw(c, -0.166, 0.07, 0.6, MSIL, MRED);
     at('head');
     for (const sg of [-1, 1]) paint(c, MRED, q => sh.circle(q, sg * 0.092, -0.13, 0.02), { lw: 0.011 });
-    const hd = q => sh.rrect(q, -0.09, -0.2, 0.09, -0.065, 0.045);
-    paint(c, NAVY, hd);
+    // голова-митра с косой прорезью, как у шахматного слона
+    P.mitre(c, NAVY, 0, -0.07, 0.092, 0.29, { trim: MSIL, ball: GREEN, slit: DARK });
     for (const x of [-0.04, 0.036]) {
       glow(c, x, -0.138, 0.05, '#c58bff', 0.45);
       paint(c, CREAM, q => sh.circle(q, x, -0.138, 0.028), { lw: 0.01, tex: false });
@@ -197,8 +198,8 @@
     paint(c, MSIL, q => sh.rrect(q, -0.05, -0.1, 0.05, -0.08, 0.006), { lw: 0.009 });
     teeth(c, -0.046, 0.04, -0.09);
     at('ant');
-    antenna(c, 0, -0.198, -0.01, -0.285, GREEN, '#c58bff');
-    stroke(c, 'rgba(200,150,255,0.7)', 0.006, q => { q.arc(-0.01, -0.285, 0.035, PI * 1.15, PI * 1.55); q.moveTo(0.02, -0.31); q.arc(-0.01, -0.285, 0.035, PI * 1.75, PI * 2.1); });
+    glow(c, 0, -0.376, 0.05, '#c58bff', 0.6);
+    stroke(c, 'rgba(200,150,255,0.75)', 0.006, q => { q.arc(0, -0.376, 0.04, PI * 1.05, PI * 1.45); q.moveTo(0.031, -0.401); q.arc(0, -0.376, 0.04, PI * 1.72, PI * 2.0); });
   }
 
   // Ладья — шагающая башня
@@ -224,9 +225,9 @@
     window_(c, 0.062, -0.045, 0.026);
     paint(c, NAVY, q => sh.rrect(q, -0.03, -0.012, 0.03, 0.045, 0.012), { lw: 0.01 });
     K.rivet(c, 0.018, 0.017, 0.006, MSIL);
-    paint(c, MSIL, q => sh.rect(q, -0.155, -0.178, 0.155, -0.158), { lw: 0.011 });
-    paint(c, NAVY, q => sh.poly(q, [-0.15, -0.172, 0.15, -0.172, 0.058, -0.248, -0.058, -0.248]), { lw: 0.012 });
-    stroke(c, 'rgba(255,220,210,0.35)', 0.006, q => sh.line(q, [-0.12, -0.18, -0.05, -0.238]));
+    // зубцы, как у шахматной ладьи
+    P.merlons(c, NAVY, -0.158, 0.158, -0.168, 0.075, 5, { lw: 0.012 });
+    paint(c, MSIL, q => sh.rect(q, -0.158, -0.178, 0.158, -0.158), { lw: 0.011 });
     at('head');
     paint(c, MSIL, q => sh.rrect(q, -0.048, -0.312, 0.048, -0.24, 0.012));
     glow(c, -0.046, -0.277, 0.07, '#7dff5a', 0.6);
@@ -264,8 +265,11 @@
     }
     paint(c, MSIL, q => sh.rrect(q, -0.05, -0.03, 0.03, -0.008, 0.007), { lw: 0.009 });
     teeth(c, -0.046, 0.036, -0.019);
-    at('antF'); antenna(c, -0.05, -0.215, -0.084, -0.302, GREEN, '#7dff5a');
-    at('antB'); antenna(c, 0.055, -0.212, 0.08, -0.29, MRED);
+    // корона с шариками на зубцах, как у шахматного ферзя
+    glow(c, 0, -0.3, 0.06, '#7dff5a', 0.4);
+    P.crown(c, MGOLD, -0.225, 0.075, 0.11, 5, GREEN);
+    at('antF'); antenna(c, -0.11, -0.18, -0.175, -0.25, GREEN, '#7dff5a');
+    at('antB'); antenna(c, 0.115, -0.175, 0.175, -0.24, MRED);
   }
 
   // Король — мозг в банке
@@ -325,6 +329,9 @@
     stroke(c, 'rgba(255,255,255,0.45)', 0.006, q => sh.line(q, [-0.075, -0.25, -0.075, -0.16]));
     paint(c, MSIL, q => sh.rrect(q, -0.132, -0.33, 0.132, -0.282, 0.016), { lw: 0.012 });
     for (const x of [-0.1, -0.035, 0.035, 0.1]) K.rivet(c, x, -0.306, 0.0065, MRED);
+    // крест на крышке, как у шахматного короля
+    paint(c, MGOLD, q => sh.rrect(q, -0.032, -0.352, 0.032, -0.326, 0.008), { lw: 0.011 });
+    P.cross(c, MGOLD, 0, -0.348, 0.14, GREEN);
     for (const sg of [-1, 1]) {
       at(sg < 0 ? 'antF' : 'antB');
       K.limb(c, ROD, 0.011, [sg * 0.07, -0.33, sg * 0.098, -0.405]);
@@ -799,11 +806,11 @@
       },
       n: {
         name: 'Летающая тарелка', draw: saucer,
-        rig: { gait: 'float', jiggle: { ant: 2 }, spin: { key: 'flip' }, bones: { body: [0, 0.08], head: [0, -0.026], ant: [0, -0.142, 'head'], key: [0.283, -0.012, 'body'] } }
+        rig: { gait: 'float', jiggle: { ant: 2 }, spin: { key: 'flip' }, bones: { body: [0, 0.08], head: [0, -0.026], ant: [0, -0.239, 'head'], key: [0.283, -0.012, 'body'] } }
       },
       b: {
         name: 'Робот-гипнотизёр', draw: hypno,
-        rig: { gait: 'glide', jiggle: { ant: 1.5, pend: 2.4 }, spin: { key: 'flip', disc: 'roll' }, bones: { body: [0, 0.33], disc: [-0.005, 0.07, 'body'], head: [0, -0.065], ant: [0, -0.198, 'head'], armF: [-0.1, -0.02], handF: [-0.166, 0.07], pend: [-0.168, 0.082, 'handF'], armB: [0.1, -0.02], key: [0.162, 0.0, 'body'] } }
+        rig: { gait: 'glide', jiggle: { ant: 1.5, pend: 2.4 }, spin: { key: 'flip', disc: 'roll' }, bones: { body: [0, 0.33], disc: [-0.005, 0.07, 'body'], head: [0, -0.065], ant: [0, -0.376, 'head'], armF: [-0.1, -0.02], handF: [-0.166, 0.07], pend: [-0.168, 0.082, 'handF'], armB: [0.1, -0.02], key: [0.162, 0.0, 'body'] } }
       },
       r: {
         name: 'Шагающая башня', draw: tower,
@@ -811,7 +818,7 @@
       },
       q: {
         name: 'Робот-осьминог', draw: octo,
-        rig: { gait: 'glide', jiggle: { t1: 1.6, t2: 1.2, t3: 1.2, t4: 1.6, antF: 1.8, antB: 1.6 }, spin: { key: 'flip' }, bones: { body: [0, 0.07], head: [0, -0.03], t1: [-0.1, 0.04, 'body'], t2: [-0.04, 0.06, 'body'], t3: [0.04, 0.06, 'body'], t4: [0.1, 0.04, 'body'], antF: [-0.05, -0.215, 'head'], antB: [0.055, -0.212, 'head'], key: [0.196, -0.08, 'body'] } }
+        rig: { gait: 'glide', jiggle: { t1: 1.6, t2: 1.2, t3: 1.2, t4: 1.6, antF: 1.8, antB: 1.6 }, spin: { key: 'flip' }, bones: { body: [0, 0.07], head: [0, -0.03], t1: [-0.1, 0.04, 'body'], t2: [-0.04, 0.06, 'body'], t3: [0.04, 0.06, 'body'], t4: [0.1, 0.04, 'body'], antF: [-0.11, -0.18, 'head'], antB: [0.115, -0.175, 'head'], key: [0.196, -0.08, 'body'] } }
       },
       k: {
         name: 'Мозг в банке', draw: brainJar,

@@ -263,12 +263,14 @@
       c.save(); c.translate(x, -0.068); K.skull(c, 0.022, PURPLE); c.restore();
     }
     at('head');
+    // капюшон, вверху — митра с косой прорезью, как у шахматного слона
     const hood = q => {
-      q.moveTo(-0.1, -0.08); q.quadraticCurveTo(-0.11, -0.22, -0.04, -0.27); q.quadraticCurveTo(0.02, -0.31, 0.09, -0.34);
-      q.quadraticCurveTo(0.08, -0.27, 0.1, -0.2); q.quadraticCurveTo(0.11, -0.12, 0.1, -0.08); q.quadraticCurveTo(0, -0.06, -0.1, -0.08); q.closePath();
+      q.moveTo(-0.1, -0.08); q.quadraticCurveTo(-0.115, -0.19, -0.09, -0.215); q.lineTo(0.09, -0.215);
+      q.quadraticCurveTo(0.115, -0.19, 0.1, -0.08); q.quadraticCurveTo(0, -0.06, -0.1, -0.08); q.closePath();
     };
     paint(c, ROBE, hood);
     K.hem(c, hood, PURPLE, 0.006, { clip: q => sh.rect(q, -0.2, -0.1, 0.2, 0.0) });
+    P.mitre(c, ROBE, 0, -0.2, 0.095, 0.2, { trim: PURPLE, ball: BONE, slit: '#120c18' });
     stroke(c, OUT, 0.02, q => sh.ell(q, -0.005, -0.15, 0.064, 0.074));
     stroke(c, PURPLE, 0.008, q => sh.ell(q, -0.005, -0.15, 0.066, 0.076));
     paint(c, '#120c18', q => sh.ell(q, -0.005, -0.15, 0.06, 0.07), { lw: 0.012 });
@@ -309,23 +311,14 @@
       for (const r of [0.025, 0.045, 0.065]) { q.moveTo(x0 + Math.cos(0.15) * r, y0 + Math.sin(0.15) * r); for (const an of [0.6, 1.05, 1.45]) q.quadraticCurveTo(x0 + Math.cos(an - 0.22) * r * 0.8, y0 + Math.sin(an - 0.22) * r * 0.8, x0 + Math.cos(an) * r, y0 + Math.sin(an) * r); }
     });
     at('roof');
-    // сланцевая крыша рядами плиток
-    const roof = q => sh.poly(q, [-0.225, -0.09, 0, -0.42, 0.225, -0.09]);
-    paint(c, SLATE, roof);
-    const tk = K.vis(c, 35, 70);
-    c.save(); c.beginPath(); roof(c); c.clip();
-    if (tk) {
-      c.globalAlpha = tk;
-      const tiles = (q, dy) => { for (let r = 0, y = -0.1; y > -0.42; y -= 0.035, r++) { q.moveTo(-0.3, y + dy); q.lineTo(0.3, y + dy); for (let x = -0.3 + (r % 2) * 0.022; x < 0.3; x += 0.044) { q.moveTo(x, y + dy); q.lineTo(x, y - 0.035 + dy); } } };
-      stroke(c, 'rgba(10,8,14,0.55)', 0.006, q => tiles(q, 0));
-      stroke(c, 'rgba(170,160,200,0.3)', 0.003, q => tiles(q, 0.004));
-      c.globalAlpha = 1;
-    }
-    c.restore();
-    stroke(c, 'rgba(10,8,14,0.5)', 0.008, q => { sh.line(q, [-0.15, -0.09, -0.02, -0.39]); sh.line(q, [0.15, -0.09, 0.02, -0.39]); });
-    paint(c, SLATE, q => { sh.poly(q, [-0.215, -0.08, -0.19, -0.27, -0.165, -0.08]); sh.poly(q, [0.215, -0.08, 0.19, -0.27, 0.165, -0.08]); }, { lw: 0.013 });
-    paint(c, BONE, q => sh.poly(q, [-0.012, -0.41, 0, -0.475, 0.012, -0.41]), { lw: 0.01 });
-    c.save(); c.translate(0, -0.18); K.skull(c, 0.04, PURPLE); c.restore();
+    // надстройка с зубцами, как у шахматной ладьи; череп на стене
+    const par = q => sh.rect(q, -0.205, -0.2, 0.205, -0.085);
+    paint(c, STONE_D, par);
+    K.masonry(c, par, [-0.2, -0.142, -0.085], 0.075, STONE_D, { vary: 0.6 });
+    c.beginPath(); par(c); c.strokeStyle = OUT; c.lineWidth = K.olw(c, K.LW); c.stroke();
+    P.merlons(c, SLATE, -0.225, 0.225, -0.2, 0.09, 4, { stone: true });
+    stroke(c, OUT, 0.022, q => sh.line(q, [-0.225, -0.2, 0.225, -0.2]));
+    c.save(); c.translate(0, -0.142); K.skull(c, 0.038, PURPLE); c.restore();
     at('body');
     stroke(c, 'rgba(20,14,26,0.8)', 0.008, q => sh.line(q, [0.12, 0.1, 0.1, 0.16, 0.13, 0.22]));
     at('bat1', 'bat1');
@@ -386,6 +379,9 @@
     c.beginPath(); sh.ell(c, -0.026, -0.175, 0.019, 0.024); sh.ell(c, 0.026, -0.175, 0.019, 0.024); sh.ell(c, 0, -0.118, 0.017, 0.026); c.fill();
     P.glowEyes(c, 0, -0.172, 0.026, 0.008, '#e8ffff');
     paint(c, HAIR, q => { q.moveTo(-0.075, -0.14); q.quadraticCurveTo(-0.09, -0.26, 0, -0.255); q.quadraticCurveTo(0.08, -0.255, 0.075, -0.18); q.quadraticCurveTo(0.03, -0.235, -0.02, -0.215); q.quadraticCurveTo(-0.06, -0.2, -0.075, -0.14); q.closePath(); });
+    // призрачная корона с шариками на зубцах, как у шахматного ферзя
+    glow(c, 0, -0.3, 0.07, SOUL, 0.5);
+    P.crown(c, '#bfe3ee', -0.228, 0.07, 0.11, 5, SOUL);
   }
 
   const LG = [-0.23, 0.1];
@@ -435,12 +431,13 @@
     at('head');
     c.save(); c.translate(0, -0.165); K.skull(c, 0.075, ICE); c.restore();
     glow(c, 0, -0.27, 0.12, ICE, 0.45);
+    // ледяная корона с крестом, как у шахматного короля
     paint(c, ICE, q => {
       q.moveTo(-0.09, -0.2);
-      [[-0.1, -0.3], [-0.06, -0.24], [-0.04, -0.34], [-0.015, -0.25], [0, -0.39], [0.015, -0.25], [0.04, -0.34], [0.06, -0.24], [0.1, -0.3]].forEach(p => q.lineTo(p[0], p[1]));
+      [[-0.105, -0.27], [-0.07, -0.235], [-0.05, -0.29], [-0.025, -0.24], [0.025, -0.24], [0.05, -0.29], [0.07, -0.235], [0.105, -0.27]].forEach(p => q.lineTo(p[0], p[1]));
       q.lineTo(0.09, -0.2); q.quadraticCurveTo(0, -0.225, -0.09, -0.2); q.closePath();
     }, { lw: 0.014, mat: 'metal' });
-    stroke(c, 'rgba(255,255,255,0.7)', 0.004, q => { for (const [x, y] of [[-0.04, -0.34], [0, -0.39], [0.04, -0.34]]) sh.line(q, [x - 0.004, y + 0.02, x, y + 0.075]); });
+    P.cross(c, ICE, 0, -0.225, 0.18, PURPLE);
     paint(c, '#2a2c34', q => { q.moveTo(-0.092, -0.205); q.quadraticCurveTo(0, -0.235, 0.092, -0.205); q.lineTo(0.088, -0.18); q.quadraticCurveTo(0, -0.205, -0.088, -0.18); q.closePath(); }, { lw: 0.012 });
     for (const x of [-0.05, 0, 0.05]) { glow(c, x, -0.205 - (x ? 0 : 0.006), 0.016, ICE, 0.9); paint(c, '#e8fbff', q => sh.circle(q, x, -0.205 - (x ? 0 : 0.006), 0.006), { lw: 0.004, mat: 'metal', tex: false, bevel: false }); }
   }

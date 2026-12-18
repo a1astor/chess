@@ -306,13 +306,9 @@
     orcHead(c, 0, -0.15, 0.078, { tusks: 0.8, warpaint: 'rgba(240,238,228,0.75)' });
     paint(c, BEARD_W, q => { q.moveTo(-0.05, -0.1); q.quadraticCurveTo(-0.04, -0.01, -0.012, 0.03); q.lineTo(0.012, 0.03); q.quadraticCurveTo(0.04, -0.01, 0.05, -0.1); q.quadraticCurveTo(0, -0.085, -0.05, -0.1); q.closePath(); }, { lw: 0.012 });
     paint(c, BONE, q => sh.rrect(q, -0.014, -0.02, 0.014, -0.005, 0.004), { lw: 0.006, tex: false });
-    // капюшон из волчьей шкуры: уши, глаза, морда
-    paint(c, PELT, q => {
-      q.moveTo(-0.095, -0.16); q.quadraticCurveTo(-0.1, -0.26, -0.06, -0.27); q.lineTo(-0.07, -0.34); q.lineTo(-0.02, -0.285);
-      q.lineTo(0.02, -0.285); q.lineTo(0.07, -0.34); q.lineTo(0.06, -0.27); q.quadraticCurveTo(0.1, -0.26, 0.095, -0.16);
-      q.quadraticCurveTo(0.06, -0.21, 0, -0.215); q.quadraticCurveTo(-0.06, -0.21, -0.095, -0.16); q.closePath();
-    });
-    c.fillStyle = 'rgba(40,36,44,0.75)'; c.beginPath(); sh.poly(c, [-0.06, -0.285, -0.064, -0.323, -0.035, -0.29]); sh.poly(c, [0.06, -0.285, 0.064, -0.323, 0.035, -0.29]); c.fill();
+    // колпак-митра из волчьей шкуры с косой прорезью, как у шахматного слона; глаза и морда волка
+    paint(c, PELT, q => { q.moveTo(-0.095, -0.16); q.quadraticCurveTo(-0.1, -0.2, -0.085, -0.2); q.lineTo(0.085, -0.2); q.quadraticCurveTo(0.1, -0.2, 0.095, -0.16); q.quadraticCurveTo(0.06, -0.21, 0, -0.215); q.quadraticCurveTo(-0.06, -0.21, -0.095, -0.16); q.closePath(); });
+    P.mitre(c, PELT, 0, -0.195, 0.09, 0.215, { trim: BONE, ball: BONE });
     c.fillStyle = OUT; c.beginPath(); sh.ell(c, -0.035, -0.245, 0.013, 0.006, 0.3); sh.ell(c, 0.035, -0.245, 0.013, 0.006, -0.3); c.fill();
     c.fillStyle = 'rgba(255,200,60,0.7)'; c.beginPath(); sh.circle(c, -0.035, -0.245, 0.003); sh.circle(c, 0.035, -0.245, 0.003); c.fill();
     paint(c, '#55505a', q => sh.poly(q, [-0.05, -0.21, 0.05, -0.21, 0.0, -0.175]), { lw: 0.01 });
@@ -363,20 +359,13 @@
     stroke(c, 'rgba(30,18,8,0.5)', 0.008, q => { for (let x = -0.2; x < 0.23; x += 0.06) sh.line(q, [x, -0.205, x, -0.12]); });
     stroke(c, OUT, 0.016, q => { for (const x of [-0.17, 0.17]) sh.line(q, [x - 0.02, -0.19, x + 0.02, -0.18]); });
     stroke(c, '#c9a86a', 0.008, q => { for (const x of [-0.17, 0.17]) { sh.line(q, [x - 0.02, -0.19, x + 0.02, -0.18]); sh.line(q, [x - 0.02, -0.175, x + 0.02, -0.165]); } });
-    // шатёр из шкур с заплатой и швами, череп-навершие
+    // частокол-зубцы над помостом, как у шахматной ладьи; в середине череп на колу
     at('roof');
-    const tent = q => { q.moveTo(-0.17, -0.205); q.lineTo(-0.03, -0.39); q.lineTo(0.03, -0.39); q.lineTo(0.17, -0.205); q.closePath(); };
-    paint(c, '#8a3a24', tent);
-    stroke(c, 'rgba(30,10,5,0.5)', 0.008, q => { sh.line(q, [-0.08, -0.21, -0.01, -0.38]); sh.line(q, [0.08, -0.21, 0.01, -0.38]); });
-    paint(c, '#a8664a', q => sh.poly(q, [0.04, -0.3, 0.085, -0.29, 0.1, -0.245, 0.05, -0.25]), { lw: 0.008 });
-    const tk = K.vis(c, 60, 120);
-    if (tk) {
-      c.save(); c.globalAlpha = tk; c.setLineDash([0.008, 0.007]);
-      stroke(c, '#e8d2a8', 0.004, q => { sh.line(q, [-0.07, -0.21, -0.005, -0.375]); sh.line(q, [0.07, -0.21, 0.005, -0.375]); sh.poly(q, [0.046, -0.293, 0.08, -0.285, 0.092, -0.25, 0.054, -0.255]); });
-      c.setLineDash([]); c.restore();
-    }
-    K.horn(c, -0.03, -0.4, -1, 0.55); K.horn(c, 0.03, -0.4, 1, 0.55);
-    c.save(); c.translate(0, -0.415); K.skull(c, 0.04); c.restore();
+    K.limb(c, '#5e4126', 0.014, [0, -0.2, 0, -0.29]);
+    c.save(); c.translate(0, -0.3); K.skull(c, 0.036); c.restore();
+    P.merlons(c, '#7a5530', -0.215, 0.215, -0.2, 0.09, 4, { lw: 0.014 });
+    stroke(c, 'rgba(30,18,8,0.55)', 0.007, q => { for (let i = 0; i < 4; i++) { const x = -0.215 + i * 2 * 0.43 / 7 + 0.43 / 14; sh.line(q, [x, -0.285, x, -0.205]); } });
+    paint(c, '#9a979e', q => { for (let i = 0; i < 4; i++) { const x = -0.215 + i * 2 * 0.43 / 7; sh.rect(q, x - 0.004, -0.255, x + 0.43 / 7 + 0.004, -0.24); } }, { lw: 0.007, mat: 'metal', tex: false });
   }
 
   function warlock(c, o) {
@@ -437,12 +426,9 @@
       paint(c, BONE, q => { sh.rrect(q, sg * 0.085 - 0.014, -0.075, sg * 0.085 + 0.014, -0.058, 0.005); sh.rrect(q, sg * 0.08 - 0.013, -0.02, sg * 0.08 + 0.013, -0.004, 0.005); }, { lw: 0.006, tex: false });
     }
     orcHead(c, 0, -0.155, 0.075, { tusks: 0.55, glow: FEL, rings: true });
-    // рогатый венец
-    K.horn(c, -0.055, -0.22, -1, 1.05); K.horn(c, 0.055, -0.22, 1, 1.05);
-    paint(c, IRON_D, q => { q.moveTo(-0.075, -0.2); q.quadraticCurveTo(0, -0.255, 0.075, -0.2); q.lineTo(0.07, -0.18); q.quadraticCurveTo(0, -0.23, -0.07, -0.18); q.closePath(); }, { lw: 0.012 });
-    for (const x of [-0.045, 0.045]) K.rivet(c, x, -0.208, 0.0055, '#9a979e');
-    glow(c, 0, -0.24, 0.035, FEL, 0.7);
-    paint(c, FEL, q => sh.poly(q, [0, -0.27, 0.018, -0.235, 0, -0.21, -0.018, -0.235]), { lw: 0.01, mat: 'metal', tex: false });
+    // костяной венец с шариками на зубцах, как корона шахматного ферзя
+    glow(c, 0, -0.3, 0.06, FEL, 0.55);
+    P.crown(c, BONE, -0.205, 0.075, 0.115, 5, FEL);
   }
 
   function chieftain(c, o) {
@@ -497,7 +483,9 @@
     paint(c, IRON, q => { q.moveTo(-0.098, -0.18); q.quadraticCurveTo(-0.1, -0.27, 0, -0.275); q.quadraticCurveTo(0.1, -0.27, 0.098, -0.18); q.quadraticCurveTo(0, -0.2, -0.098, -0.18); q.closePath(); });
     stroke(c, 'rgba(10,10,14,0.5)', 0.008, q => { q.moveTo(-0.096, -0.2); q.quadraticCurveTo(0, -0.222, 0.096, -0.2); });
     for (const x of [-0.075, -0.04, 0.04, 0.075]) K.rivet(c, x, -0.2 - (0.096 - Math.abs(x)) * 0.2, 0.006, '#9a979e');
-    paint(c, BONE, q => { [-0.06, -0.02, 0.02, 0.06].forEach((x, i) => sh.poly(q, [x - 0.016, -0.265 + Math.abs(x) * 0.3, x, -0.33 + Math.abs(x) * 0.5 - (i === 1 || i === 2 ? 0.02 : 0), x + 0.016, -0.265 + Math.abs(x) * 0.3])); }, { lw: 0.011 });
+    // костяной крест на маковке шлема, как у шахматного короля
+    paint(c, IRON_D, q => sh.rrect(q, -0.024, -0.3, 0.024, -0.262, 0.008), { lw: 0.011 });
+    P.cross(c, BONE, 0, -0.298, 0.16, RED);
     paint(c, IRON, q => { q.moveTo(-0.011, -0.205); q.lineTo(0.011, -0.205); q.lineTo(0.008, -0.158); q.lineTo(0, -0.15); q.lineTo(-0.008, -0.158); q.closePath(); }, { lw: 0.009 });
     paint(c, RED, q => sh.circle(q, 0, -0.215, 0.016), { lw: 0.01, mat: 'metal', tex: false, bevel: 0.006 });
   }

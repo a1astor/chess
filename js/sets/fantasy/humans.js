@@ -287,14 +287,9 @@
     paint(c, SKIN, q => sh.ell(q, 0, -0.127, 0.012, 0.015), { lw: 0.006 });
     paint(c, '#eeeae2', q => { q.moveTo(-0.072, -0.13); q.quadraticCurveTo(-0.075, -0.02, 0, 0.0); q.quadraticCurveTo(0.075, -0.02, 0.072, -0.13); q.quadraticCurveTo(0, -0.085, -0.072, -0.13); q.closePath(); }, { lw: 0.016 });
     paint(c, '#eeeae2', q => mustache(q, 0, -0.112, 0.8), { lw: 0.008 });
-    // митра: золотой кант, крест с камнем
-    const mitre = q => { q.moveTo(-0.08, -0.19); q.quadraticCurveTo(-0.095, -0.33, 0, -0.41); q.quadraticCurveTo(0.095, -0.33, 0.08, -0.19); q.closePath(); };
-    paint(c, WHITE, mitre);
-    K.hem(c, mitre, GOLD, 0.01);
-    paint(c, GOLD, q => sh.rect(q, -0.083, -0.215, 0.083, -0.188), { lw: 0.012 });
+    // митра с косой прорезью, как у шахматного слона; на ободе камни
+    P.mitre(c, WHITE, 0, -0.19, 0.08, 0.22, { trim: GOLD, band: GOLD, ball: GOLD });
     for (const xx of [-0.05, 0, 0.05]) paint(c, xx ? '#2f62c0' : '#c0303a', q => sh.circle(q, xx, -0.2015, 0.0075), { lw: 0.005, mat: 'metal', tex: false, bevel: 0.004 });
-    paint(c, GOLD, q => { sh.rect(q, -0.012, -0.36, 0.012, -0.24); sh.rect(q, -0.04, -0.322, 0.04, -0.298); }, { lw: 0.01 });
-    paint(c, '#c0303a', q => sh.circle(q, 0, -0.31, 0.009), { lw: 0.005, mat: 'metal', tex: false, bevel: 0.004 });
   }
 
   function tower(c, o) {
@@ -344,24 +339,13 @@
       c.fillStyle = 'rgba(255,214,120,0.35)'; c.beginPath(); sh.rrect(c, x - 0.012, -0.152, x + 0.012, -0.136, 0.005); c.fill();
     });
     at('roof');
-    // черепичная крыша, золотой карниз, шпиль с флажком
-    const roof = q => { q.moveTo(-0.25, -0.19); q.lineTo(0, -0.44); q.lineTo(0.25, -0.19); q.quadraticCurveTo(0, -0.165, -0.25, -0.19); q.closePath(); };
-    paint(c, BLUE, roof, { mat: 'plain', tex: false });
-    const tk = K.vis(c, 35, 70);
-    if (tk) {
-      c.save(); c.beginPath(); roof(c); c.clip(); c.globalAlpha = tk;
-      const s = 0.042, tiles = (q, dx, dy) => {
-        for (let r = 0, y = -0.205; y > -0.43; y -= 0.032, r++) for (let x = -0.3 + (r % 2) * s / 2; x < 0.3; x += s) { q.moveTo(x + dx, y + dy); q.arc(x + s / 2 + dx, y + dy, s / 2, PI, 0, true); }
-      };
-      stroke(c, 'rgba(10,22,60,0.5)', 0.006, q => tiles(q, 0, 0));
-      stroke(c, 'rgba(200,220,255,0.35)', 0.004, q => tiles(q, 0, -0.006));
-      c.restore();
-    }
-    stroke(c, OUT, 0.026, q => { q.moveTo(-0.25, -0.19); q.quadraticCurveTo(0, -0.165, 0.25, -0.19); });
-    stroke(c, GOLD, 0.014, q => { q.moveTo(-0.245, -0.19); q.quadraticCurveTo(0, -0.165, 0.245, -0.19); });
-    K.limb(c, GOLD, 0.008, [0, -0.43, 0, -0.495]);
-    paint(c, BLUE, q => { q.moveTo(0.004, -0.497); q.quadraticCurveTo(0.04, -0.507, 0.075, -0.492); q.lineTo(0.056, -0.482); q.lineTo(0.075, -0.471); q.quadraticCurveTo(0.04, -0.477, 0.004, -0.468); q.closePath(); }, { lw: 0.008 });
-    paint(c, GOLD, q => sh.circle(q, 0, -0.448, 0.02), { lw: 0.012 });
+    // зубцы над галереей, как у шахматной ладьи, и флажок
+    K.limb(c, '#8a6236', 0.012, [0, -0.2, 0, -0.37]);
+    paint(c, BLUE, q => { q.moveTo(0.006, -0.37); q.quadraticCurveTo(0.05, -0.38, 0.095, -0.362); q.lineTo(0.072, -0.345); q.lineTo(0.095, -0.328); q.quadraticCurveTo(0.05, -0.338, 0.006, -0.33); q.closePath(); }, { lw: 0.009 });
+    paint(c, GOLD, q => sh.circle(q, 0, -0.377, 0.013), { lw: 0.008 });
+    P.merlons(c, ST_D, -0.215, 0.215, -0.2, 0.085, 4, { stone: true });
+    stroke(c, OUT, 0.024, q => sh.line(q, [-0.215, -0.2, 0.215, -0.2]));
+    stroke(c, GOLD, 0.012, q => sh.line(q, [-0.205, -0.2, 0.205, -0.2]));
   }
 
   function sorceress(c, o) {
@@ -437,7 +421,7 @@
     c.fillStyle = '#c4505a'; c.beginPath(); sh.ell(c, 0, -0.123, 0.014, 0.007); c.fill();
     c.fillStyle = 'rgba(255,220,220,0.7)'; c.beginPath(); sh.ell(c, -0.004, -0.126, 0.005, 0.002); c.fill();
     paint(c, HAIR, q => { q.moveTo(-0.08, -0.155); q.quadraticCurveTo(-0.085, -0.25, 0, -0.248); q.quadraticCurveTo(0.085, -0.25, 0.08, -0.155); q.quadraticCurveTo(0.045, -0.215, 0, -0.205); q.quadraticCurveTo(-0.045, -0.215, -0.08, -0.155); q.closePath(); }, { lw: 0.016 });
-    P.crown(c, GOLD, -0.258, 0.07, 0.1, 5, '#58c8ff');
+    P.crown(c, GOLD, -0.255, 0.078, 0.12, 5, '#58c8ff');
   }
 
   function king(c, o) {
@@ -505,10 +489,8 @@
     paint(c, SKIN, q => sh.ell(q, 0, -0.157, 0.014, 0.017), { lw: 0.006 });
     paint(c, BEARD, q => { q.moveTo(-0.086, -0.165); q.quadraticCurveTo(-0.09, -0.06, 0, -0.035); q.quadraticCurveTo(0.09, -0.06, 0.086, -0.165); q.quadraticCurveTo(0.05, -0.115, 0, -0.125); q.quadraticCurveTo(-0.05, -0.115, -0.086, -0.165); q.closePath(); }, { lw: 0.016 });
     paint(c, BEARD, q => mustache(q, 0, -0.134, 1), { lw: 0.008 });
-    // корона на бархатной шапке, камни на ободе
-    paint(c, '#a01e2e', q => { q.moveTo(-0.078, -0.24); q.quadraticCurveTo(-0.085, -0.35, 0, -0.352); q.quadraticCurveTo(0.085, -0.35, 0.078, -0.24); q.closePath(); }, { lw: 0.012, mat: 'cloth' });
-    P.crown(c, GOLD, -0.258, 0.09, 0.11, 5, '#d8303a');
-    for (const x of [-0.055, 0.055]) paint(c, '#2f8ad8', q => sh.circle(q, x, -0.246, 0.01), { lw: 0.006, mat: 'metal', tex: false, bevel: 0.005 });
+    // корона с крестом, как у шахматного короля, на бархатной шапке
+    P.kingCrown(c, GOLD, 0, -0.238, 0.09, 0.1, { cap: '#a01e2e', gem: '#d8303a', gem2: '#2f8ad8', cross: 0.11, crossGem: '#d8303a' });
   }
 
   /** Лягушка (результат заклинания чародейки). */

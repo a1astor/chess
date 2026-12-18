@@ -633,6 +633,69 @@
         paint(c, col, q => sh.circle(q, x, y - th, 0.014), { lw: 0.01 });
       }
       if (gem) paint(c, gem, q => sh.circle(q, 0, y + 0.012, 0.017), { lw: 0.01 });
+    },
+
+    /* Шахматные приметы: по ним фигуру узнают, как в обычных шахматах. Корона с шариками
+     * на зубцах (crown выше) — только у ферзя, корона с крестом — только у короля,
+     * митра с косой прорезью — у слона, зубцы крепостной стены — у ладьи. */
+
+    /** Крест: низ стойки в (x, yb), высота s; gem — камень на перекрестье. */
+    cross(c, col, x, yb, s, gem) {
+      const t = s * 0.15, a = s * 0.38, yt = yb - s, ym = yb - s * 0.64;
+      paint(c, col, q => sh.poly(q, [x - t, yb, x - t, ym + t, x - a, ym + t, x - a, ym - t, x - t, ym - t, x - t, yt,
+        x + t, yt, x + t, ym - t, x + a, ym - t, x + a, ym + t, x + t, ym + t, x + t, yb]), { lw: 0.012 });
+      if (gem) paint(c, gem, q => sh.circle(q, x, ym, t * 0.75), { lw: 0.005, mat: 'metal', tex: false, bevel: 0.004 });
+    },
+    /** Корона короля: обруч (низ на y, полуширина w), дуги высотой h, держава и крест над ними.
+     *  o.cap — бархат под дугами, o.gem — камни, o.cross — высота креста (не выше y − h − 0.49). */
+    kingCrown(c, col, x, y, w, h, o) {
+      o = o || {};
+      const top = y - h;
+      if (o.cap) paint(c, o.cap, q => { q.moveTo(x - w * 0.9, y - 0.02); q.quadraticCurveTo(x - w * 0.95, top + 0.01, x, top + 0.005); q.quadraticCurveTo(x + w * 0.95, top + 0.01, x + w * 0.9, y - 0.02); q.closePath(); }, { lw: 0.012, mat: o.capMat || 'cloth' });
+      const arches = q => {
+        q.moveTo(x - w * 0.92, y - 0.025); q.quadraticCurveTo(x - w * 0.98, top, x, top);
+        q.quadraticCurveTo(x + w * 0.98, top, x + w * 0.92, y - 0.025);
+        q.moveTo(x, y - 0.03); q.lineTo(x, top);
+      };
+      stroke(c, OUT, 0.034, arches);
+      stroke(c, col, 0.018, arches);
+      stroke(c, rgba(tone(col, 0.7), 0.6), 0.006, q => { q.moveTo(x - w * 0.86, y - 0.04); q.quadraticCurveTo(x - w * 0.9, top + 0.008, x - 0.01, top + 0.006); });
+      paint(c, col, q => sh.rrect(q, x - w, y - 0.042, x + w, y, 0.01), { lw: 0.014 });
+      if (o.gem) for (const dx of [-w * 0.55, 0, w * 0.55]) paint(c, dx ? o.gem2 || o.gem : o.gem, q => sh.circle(q, x + dx, y - 0.021, 0.011), { lw: 0.006, mat: 'metal', tex: false, bevel: 0.005 });
+      paint(c, col, q => sh.circle(q, x, top - 0.012, 0.022), { lw: 0.011 });
+      part.cross(c, col, x, top - 0.028, o.cross || 0.12, o.crossGem);
+    },
+    /** Митра слона: колпак-капля над (x, y) (y — низ), полуширина w, высота h, косая прорезь
+     *  и шарик наверху. o.band — обод внизу, o.trim — кант, o.ball — цвет шарика, o.mat — материал. */
+    mitre(c, col, x, y, w, h, o) {
+      o = o || {};
+      const cap = q => {
+        q.moveTo(x - w, y); q.bezierCurveTo(x - w * 1.3, y - h * 0.5, x - w * 0.42, y - h * 0.9, x, y - h);
+        q.bezierCurveTo(x + w * 0.42, y - h * 0.9, x + w * 1.3, y - h * 0.5, x + w, y); q.closePath();
+      };
+      paint(c, col, cap, { lw: 0.014, mat: o.mat });
+      if (o.trim) hem(c, cap, o.trim, 0.009);
+      // косая прорезь, как у шахматного слона
+      c.save(); c.beginPath(); cap(c); c.clip();
+      const slit = q => { q.moveTo(x + w * 1.1, y - h * 0.78); q.lineTo(x - w * 0.15, y - h * 0.4); };
+      stroke(c, o.slit || OUT, Math.max(0.016, w * 0.2), slit);
+      c.restore();
+      stroke(c, rgba(tone(col, 0.75), 0.6), 0.006, q => { q.moveTo(x + w * 1.0, y - h * 0.84); q.lineTo(x - w * 0.12, y - h * 0.48); });
+      if (o.band) paint(c, o.band, q => sh.rrect(q, x - w * 1.02, y - 0.028, x + w * 1.02, y + 0.004, 0.008), { lw: 0.012 });
+      paint(c, o.ball || o.trim || col, q => sh.circle(q, x, y - h - 0.016, 0.02), { lw: 0.01 });
+    },
+    /** Зубцы крепостной стены ладьи: n зубцов высотой h на верхнем крае стены y, от x0 до x1.
+     *  o.stone — дорисовать кладку, o.mat — материал. */
+    merlons(c, col, x0, x1, y, h, n, o) {
+      o = o || {};
+      const mw = (x1 - x0) / (2 * n - 1);
+      const build = q => { for (let i = 0; i < n; i++) sh.rect(q, x0 + 2 * i * mw, y - h, x0 + (2 * i + 1) * mw, y + 0.004); };
+      paint(c, col, build, { lw: o.lw || 0.014, mat: o.mat });
+      if (o.stone) {
+        c.save(); c.beginPath(); build(c); c.clip();
+        stroke(c, rgba(tone(col, -0.6), 0.5), 0.005, q => { for (let i = 0; i < n; i++) { const xm = x0 + (2 * i + 0.5) * mw; sh.line(q, [x0 + 2 * i * mw, y - h * 0.48, x0 + (2 * i + 1) * mw, y - h * 0.48]); sh.line(q, [xm, y - h * 0.48, xm, y]); } });
+        c.restore();
+      }
     }
   };
 

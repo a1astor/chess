@@ -198,6 +198,38 @@
     }, 'under');
     return { set(k) { al = k; }, done() { off(); pp.show('stand', 'rod'); } };
   }
+  /** Жестяная голова коня, как у шахматного коня: смотрит влево, (x, y) — середина низа шеи,
+   *  k — масштаб (при k = 1 высота с ушами 0.255). o.body, o.mane, o.trim, o.bridle, o.stud — цвета. */
+  function horse(c, x, y, k, o) {
+    o = o || {};
+    const body = o.body || C.SILVER, mane = o.mane || C.RED, bridle = o.bridle || C.BLUE;
+    c.save(); c.translate(x, y); c.scale(k, k);
+    // грива — жестяные зубцы вдоль шеи
+    paint(c, mane, q => sh.poly(q, [0.012, -0.212, 0.06, -0.226, 0.052, -0.19, 0.098, -0.192, 0.084, -0.146, 0.124, -0.142, 0.1, -0.098,
+      0.13, -0.086, 0.1, -0.048, 0.118, -0.024, 0.078, 0.0, 0.088, -0.1, 0.062, -0.17, 0.03, -0.2]), { lw: 0.012 });
+    const head = q => {
+      q.moveTo(-0.045, 0); q.quadraticCurveTo(-0.04, -0.035, -0.07, -0.06); q.quadraticCurveTo(-0.1, -0.07, -0.13, -0.068);
+      q.quadraticCurveTo(-0.162, -0.07, -0.16, -0.1); q.quadraticCurveTo(-0.154, -0.13, -0.11, -0.156);
+      q.quadraticCurveTo(-0.06, -0.19, -0.016, -0.206); q.lineTo(-0.002, -0.258); q.lineTo(0.03, -0.202);
+      q.quadraticCurveTo(0.08, -0.17, 0.086, -0.1); q.quadraticCurveTo(0.09, -0.04, 0.075, 0); q.closePath();
+    };
+    paint(c, body, head);
+    if (o.trim) hemOf(c, head, o.trim);
+    stroke(c, 'rgba(255,255,255,0.6)', 0.008, q => { q.moveTo(-0.13, -0.14); q.quadraticCurveTo(-0.07, -0.18, -0.02, -0.195); });
+    // уздечка с заклёпкой
+    const strap = q => { q.moveTo(-0.018, -0.196); q.quadraticCurveTo(-0.05, -0.13, -0.072, -0.07); q.moveTo(-0.155, -0.122); q.quadraticCurveTo(-0.11, -0.105, -0.068, -0.1); };
+    stroke(c, OUT, 0.026, strap);
+    stroke(c, bridle, 0.014, strap);
+    paint(c, o.stud || C.GOLD, q => sh.circle(q, -0.068, -0.1, 0.014), { lw: 0.008 });
+    // глаз, ноздря, рот
+    paint(c, C.CREAM, q => sh.circle(q, -0.05, -0.155, 0.022), { lw: 0.01, tex: false });
+    c.fillStyle = OUT; c.beginPath(); sh.circle(c, -0.056, -0.155, 0.012); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.9)'; c.beginPath(); sh.circle(c, -0.06, -0.161, 0.005); c.fill();
+    c.fillStyle = OUT; c.beginPath(); sh.ell(c, -0.142, -0.098, 0.009, 0.006, -0.4); c.fill();
+    stroke(c, OUT, 0.007, q => { q.moveTo(-0.158, -0.078); q.quadraticCurveTo(-0.14, -0.074, -0.124, -0.079); });
+    c.restore();
+  }
+  const hemOf = (c, build, col) => K.hem(c, build, col, 0.007);
   /** Цвет ключа завода у фракции жертвы. */
   const keyCol = a => (a.vfac && a.vfac.keyCol) || C.GOLD;
 
@@ -228,6 +260,6 @@
     Snd.define('splat', (c, o, p, h) => { h.noise({ f0: 1400, f1: 200, sweep: 0.15, dur: 0.18, gain: 0.7 }); h.tone({ f0: 180, f1: 70, dur: 0.18, gain: 0.3, type: 'triangle' }); });
   }
 
-  K.Tin = { C, coil, drawCoil, star, gear, windKey, bellows, claw, antenna, wheel, band, pop, screws, faceDown, springBurst, leavePad, keyCol };
+  K.Tin = { C, coil, drawCoil, star, gear, windKey, bellows, claw, antenna, wheel, band, pop, screws, faceDown, springBurst, leavePad, keyCol, horse };
   defineSounds();
 })(typeof window !== 'undefined' ? window : globalThis);
