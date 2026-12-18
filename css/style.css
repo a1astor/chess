@@ -212,6 +212,17 @@ textarea.code, input.code { width: 100%; font-family: Consolas, "Courier New", m
 }
 .seg-btn:hover { color: var(--text); background: #ffffff0a; }
 .seg-btn.active { background: linear-gradient(180deg, #e0b25b, #b9862d); color: #1b1408; }
+/* игра с другом по ссылке */
+.online-box .online-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.online-box .online-head b { color: var(--accent2); }
+.online-box p { margin: 8px 0; }
+.online-link { display: flex; gap: 6px; }
+.online-link input { flex: 1; min-width: 0; }
+.net-dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; background: var(--muted); }
+.net-dot.connected { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.net-dot.waiting, .net-dot.connecting { background: var(--warn); animation: pulse 1s infinite alternate; }
+.net-dot.lost, .net-dot.offline, .net-dot.left { background: var(--err); }
+.modal-body input.code { margin: 4px 0; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;

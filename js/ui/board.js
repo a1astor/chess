@@ -38,6 +38,71 @@
     return `rgba(${c[0]},${c[1]},${c[2]},${al === undefined ? 1 : al})`;
   }
 
+  /* ---------------- Читаемые подписи координат (контраст WCAG) ---------------- */
+  const COORD_CONTRAST = 5;     // норма WCAG AA для мелкого текста — 4.5:1; запас на сглаживание краёв букв
+  const isHex = h => /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(h));
+  /** Относительная яркость цвета по WCAG. */
+  function luminance(h) {
+    const k = [0.2126, 0.7152, 0.0722];
+    return rgbOf(h).reduce((s, v, i) => { v /= 255; return s + k[i] * (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)); }, 0);
+  }
+  function contrast(a, b) {
+    const x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  /** Как shade, но без прозрачности и в виде '#rrggbb': k > 0 — к белому, k < 0 — к чёрному. */
+  function toward(h, k) {
+    return '#' + rgbOf(h).map(v => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0')).join('');
+  }
+  /** Наименьший сдвиг цвета h к белому (dir = 1) или чёрному (dir = -1), после которого ok(цвет) верно; null — недостижимо. */
+  function reach(h, dir, ok) {
+    if (!ok(toward(h, dir))) return null;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (ok(toward(h, dir * m))) hi = m; else lo = m; }
+    return toward(h, dir * hi);
+  }
+  /** Цвет подписи: цвет темы fg, если он читается на всём фоне под ней (от тёмного места lo до светлого hi),
+   *  иначе ближайший к нему оттенок, который читается (контраст не ниже COORD_CONTRAST и с самым неудобным местом фона).
+   *  Если светлой подписи нормы не набрать (фон средней яркости), подпись темнеет в тон фона. Если не набрать
+   *  ни так, ни так (в углах, где фон под буквой переходит от тёмного к среднему), — чёрная или белая, что контрастнее. */
+  function legible(fg, lo, hi) {
+    if (!isHex(fg)) return fg;   // цвет не в виде #rrggbb (свой набор) — как есть
+    const okLight = c => luminance(c) > luminance(hi) && contrast(c, hi) >= COORD_CONTRAST;
+    const okDark = c => luminance(c) < luminance(lo) && contrast(c, lo) >= COORD_CONTRAST;
+    const light = luminance(fg) * 2 >= luminance(lo) + luminance(hi);
+    if (light ? okLight(fg) : okDark(fg)) return fg;
+    return (light ? reach(fg, 1, okLight) || reach(lo, -1, okDark) : reach(fg, -1, okDark) || reach(hi, 1, okLight)) ||
+      (contrast('#000000', lo) >= contrast('#ffffff', hi) ? '#000000' : '#ffffff');
+  }
+  /** Цвета подписей для готового фона доски (канвас boardBackground): каждая подпись — по тому, что под ней на самом деле.
+   *  Подписи стоят у края, где клетку затемняют виньетка и тень рамки, и фон под одной буквой меняется, поэтому
+   *  берутся почти самое тёмное и почти самое светлое место под буквой (10% крайних точек — прожилки и т. п. — не в счёт).
+   *  [0..7] — буквы в нижнем ряду слева направо, [8..15] — цифры в левом столбце сверху вниз. Считается один раз на фон. */
+  function coordColors(bgc, th) {
+    if (bgc._coords) return bgc._coords;
+    const px = bgc.width, s = px / 8, g = bgc.getContext('2d');
+    const hex = (d, p) => '#' + [d[p], d[p + 1], d[p + 2]].map(v => v.toString(16).padStart(2, '0')).join('');
+    const under = (x, y, light) => {
+      const fg = light ? th.coordLight : th.coordDark, sq = light ? th.light : th.dark;
+      let lo = sq, hi = sq;
+      try {
+        const d = g.getImageData(Math.round(x), Math.round(y), Math.max(1, Math.round(s * 0.14)), Math.max(1, Math.round(s * 0.16))).data;
+        const px4 = [];
+        for (let p = 0; p < d.length; p += 4) px4.push([luminance(hex(d, p)), p]);
+        px4.sort((a, b) => a[0] - b[0]);
+        lo = hex(d, px4[Math.floor(px4.length * 0.1)][1]);
+        hi = hex(d, px4[Math.min(px4.length - 1, Math.floor(px4.length * 0.9))][1]);
+      } catch (e) { /* фон недоступен — считаем по цвету клетки */ }
+      return isHex(sq) ? legible(fg, lo, hi) : fg;
+    };
+    const out = [];
+    // нижний ряд: буква прижата к правому нижнему углу клетки; светлые клетки — нечётные
+    for (let i = 0; i < 8; i++) out.push(under((i + 1) * s - s * 0.19, px - s * 0.19, i % 2 === 1));
+    // левый столбец: цифра у левого верхнего угла клетки; светлые клетки — чётные
+    for (let i = 0; i < 8; i++) out.push(under(s * 0.05, i * s + s * 0.04, i % 2 === 0));
+    return (bgc._coords = out);
+  }
+
   let noiseTile = null;
   function noise() {
     if (noiseTile) return noiseTile;
@@ -749,7 +814,8 @@
     /** Пол: клетки, подсветка, координаты, следы, возможные ходы, тени фигур (items), эффекты под фигурами. */
     _floor(ctx, th, px, tilt, items) {
       const S = this.sq, size = this.size;
-      ctx.drawImage(this._bgImage(th, px), 0, 0, size, size);
+      const bgc = this._bgImage(th, px);
+      ctx.drawImage(bgc, 0, 0, size, size);
 
       const fillSq = (sq, color, ring) => {
         const c = this.center(sq);
@@ -779,16 +845,14 @@
       // координаты
       if (this.coords) {
         ctx.font = `600 ${Math.max(9, S * 0.17)}px system-ui, sans-serif`;
+        const cc = coordColors(bgc, th);   // клетки внизу и слева одни и те же при любом повороте доски
         for (let i = 0; i < 8; i++) {
           const fileSq = this.flipped ? 7 - i : i;
           const rankSq = this.flipped ? i : 7 - i;
-          const darkBottom = ((this.flipped ? 7 : 0) + fileSq) % 2 === 0;
-          ctx.fillStyle = darkBottom ? th.coordDark : th.coordLight;
+          ctx.fillStyle = cc[i];
           ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
           ctx.fillText('abcdefgh'[fileSq], (i + 1) * S - S * 0.05, size - S * 0.03);
-          const leftFile = this.flipped ? 7 : 0;
-          const darkLeft = (rankSq + leftFile) % 2 === 0;
-          ctx.fillStyle = darkLeft ? th.coordDark : th.coordLight;
+          ctx.fillStyle = cc[8 + i];
           ctx.textAlign = 'left'; ctx.textBaseline = 'top';
           ctx.fillText(String(rankSq + 1), S * 0.05, i * S + S * 0.04);
         }
