@@ -386,6 +386,13 @@
             ctx.closePath(); ctx.fill(); ctx.restore();
             break;
           }
+          case 'leaf': { // лист, лепесток, перо
+            ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+            ctx.fillStyle = color; ctx.beginPath();
+            ctx.moveTo(0, -size); ctx.quadraticCurveTo(size * 0.6, 0, 0, size); ctx.quadraticCurveTo(-size * 0.6, 0, 0, -size);
+            ctx.fill(); ctx.restore();
+            break;
+          }
           case 'ring': {
             ctx.strokeStyle = color; ctx.lineWidth = Math.max(1, size * 0.15);
             ctx.beginPath(); ctx.arc(p.x, p.y, size, 0, Math.PI * 2); ctx.stroke();

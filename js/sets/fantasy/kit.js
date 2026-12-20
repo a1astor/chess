@@ -1133,9 +1133,10 @@
     });
     // описание собирается на языке интерфейса (в немецком существительные не пишутся строчными)
     const I = LC.I18N;
-    const low = s => (I && I.lang === 'de' ? s : s.toLowerCase());
-    const facName = f => low(I ? I.tx('faction.' + f.id, f.name) : f.name);
-    const list = f => LC.Sets.TYPES.map(t => low(I ? I.tx('unit.' + f.id + '.' + t, f.units[t].name) : f.units[t].name)).join(', ');
+    // f.proper — где имена собственные: 'f' — сама фракция, буквы фигур — её юниты («Афина», но «царица Нила»)
+    const low = (s, f, key) => (I && I.lang === 'de' ? s : f.proper === undefined ? s.toLowerCase() : f.proper.includes(key) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+    const facName = f => low(I ? I.tx('faction.' + f.id, f.name) : f.name, f, 'f');
+    const list = f => LC.Sets.TYPES.map(t => low(I ? I.tx('unit.' + f.id + '.' + t, f.units[t].name) : f.units[t].name, f, t)).join(', ');
     const describe = () => def.description ||
       (I ? I.t('fantasy.desc', { w: facName(FW), wu: list(FW), b: facName(FB), bu: list(FB) })
         : `Белые — ${facName(FW)} (${list(FW)}). Чёрные — ${facName(FB)} (${list(FB)}). У каждого юнита своё взятие.`);

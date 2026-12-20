@@ -940,7 +940,7 @@ void main() {
     _frameCanvas(th) {
       const v = this.view, S = v.sq, n = v.size, F = S * LC.BoardView.K.FRAME;
       const r = Math.min(v.dpr * 2, 2048 / (n + 2 * F)), pad = 2 / r;
-      const key = [th.frame, n, r].join('|');
+      const key = [th.frame, th.frameTexture, n, r].join('|');
       if (this._fr && this._fr.key === key) return this._fr;
       const R = [-F - pad, -F - pad, n + F + pad, n + F + pad];
       const c = document.createElement('canvas');

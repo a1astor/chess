@@ -44,4 +44,14 @@
       boardTheme: { light: '#f1f6fb', dark: '#9cc4e0', frame: '#6b3f22', coordLight: '#5f8fb5', coordDark: '#f6fafd', texture: 'snow', weather: 'snow', fxGlow: 0.15 }
     });
   }
+
+  if (F.factions.greeks && F.factions.egyptians) {
+    F.makeSet({
+      id: 'gods',
+      name: 'Боги древнего мира: Греция против Египта',
+      white: 'greeks',
+      black: 'egyptians',
+      boardTheme: { light: '#f3efe6', dark: '#4a6aa8', frame: '#c79f5c', coordLight: '#4a6aa8', coordDark: '#f3efe6', texture: 'marble', frameTexture: 'sand', fxGlow: 0.45 }
+    });
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -8,6 +8,7 @@
 
   // texture: wood — паркет, stone — плиты, marble — мрамор, plain — гладкая, snow — снег и лёд
   // weather: 'snow' — над доской идёт снег (тема набора; см. js/ui/weather.js)
+  // frameTexture: 'sand' — рамка объёмной доски засыпана песком
   // fxGlow: 0…1 — насколько светят обычные светлые частицы (белый снег на белой доске не должен сиять; по умолчанию 1)
   const THEMES = {
     wood: { name: 'Дерево', light: '#ecd6b0', dark: '#b07f52', frame: '#3d2616', coordLight: '#a8774c', coordDark: '#f0dcba', texture: 'wood' },
@@ -843,11 +844,49 @@
       lg.addColorStop(0, shade(th.frame, 0.34)); lg.addColorStop(0.3, shade(th.frame, 0.1));
       lg.addColorStop(0.65, th.frame); lg.addColorStop(1, shade(th.frame, -0.3));
       g.fillStyle = lg; g.fillRect(-F, -F, n + 2 * F, n + 2 * F);
+      if (th.frameTexture === 'sand') {
+        // песок дорог в рисовании, а холст в объёме перерисовывается каждый кадр — держим готовую картинку
+        // (размер — от плотности экрана, не от масштаба: он меняется с наездом камеры)
+        const w = Math.min(2048, Math.ceil((n + 2 * F) * this.dpr * 2)), key = w + '|' + S;
+        let c = this._sandFrame;
+        if (!c || c.key !== key) {
+          const cv = document.createElement('canvas'); cv.width = cv.height = w;
+          const q = cv.getContext('2d'); q.scale(w / (n + 2 * F), w / (n + 2 * F)); q.translate(F, F);
+          this._frameSand(q, F, S, n);
+          c = this._sandFrame = { key, cv };
+        }
+        g.drawImage(c.cv, -F, -F, n + 2 * F, n + 2 * F);
+      }
       const e = S * 0.03;
       g.strokeStyle = shade(th.frame, 0.5, 0.55); g.lineWidth = e;
       g.strokeRect(-F + e / 2, -F + e / 2, n + 2 * F - e, n + 2 * F - e);
       g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = S * 0.05;
       g.strokeRect(-S * 0.025, -S * 0.025, n + S * 0.05, n + S * 0.05);
+    }
+    /** Песок на рамке: рябь от ветра и песчинки. */
+    _frameSand(g, F, S, n) {
+      let seed = 4711;
+      const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      g.save();
+      g.beginPath(); g.rect(-F, -F, n + 2 * F, n + 2 * F); g.rect(0, 0, n, n); g.clip('evenodd');
+      g.lineCap = 'round';
+      for (const [off, col] of [[0, 'rgba(112,74,24,0.3)'], [-S * 0.018, 'rgba(255,240,200,0.4)']]) {
+        g.strokeStyle = col; g.lineWidth = S * 0.018;
+        g.beginPath();
+        for (let d = -n; d < n * 2; d += S * 0.2) {
+          for (let t = -F; t <= n + F; t += S * 0.14) {
+            const x = t, y = d + t * 0.35 + Math.sin(t / S * 2.3 + d / S) * S * 0.05 + off;
+            t === -F ? g.moveTo(x, y) : g.lineTo(x, y);
+          }
+        }
+        g.stroke();
+      }
+      for (let i = 0; i < 900; i++) {
+        const v = R() < 0.5 ? -F * R() : n + F * R(), along = R() * (n + 2 * F) - F, k = S * (0.006 + R() * 0.007);
+        g.fillStyle = R() < 0.5 ? 'rgba(255,244,212,0.5)' : 'rgba(104,68,22,0.38)';
+        if (i % 2) g.fillRect(along, v, k, k); else g.fillRect(v, along, k, k);
+      }
+      g.restore();
     }
     /** Торец доски и её тень на столе (экранные координаты без камеры). */
     _slab(ctx, th) {
