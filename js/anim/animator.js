@@ -63,6 +63,13 @@
 
   /* ---- мягкие «пятна» для частиц (кэш по цвету) ---- */
   const dotCache = new Map();
+  /** Тот же цвет, но прозрачный. */
+  function clearOf(g, color) {
+    g.fillStyle = '#000'; g.fillStyle = color;
+    const s = String(g.fillStyle), m = /^rgba?\(([^)]+)\)/.exec(s);
+    const c = m ? m[1].split(',').slice(0, 3).map(Number) : [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16));
+    return `rgba(${c.join(',')},0)`;
+  }
   function softDot(color) {
     let c = dotCache.get(color);
     if (c) return c;
@@ -72,7 +79,7 @@
     const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, color);
     gr.addColorStop(0.4, color);
-    gr.addColorStop(1, 'rgba(0,0,0,0)');
+    gr.addColorStop(1, clearOf(g, color));   // к прозрачному тому же цвету: к прозрачному чёрному край темнеет
     g.fillStyle = gr;
     g.globalAlpha = 1;
     g.fillRect(0, 0, 64, 64);

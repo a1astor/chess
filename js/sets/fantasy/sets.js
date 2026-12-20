@@ -34,4 +34,14 @@
       boardTheme: { light: '#ede3cb', dark: '#5f93a3', frame: '#262b36', coordLight: '#5f93a3', coordDark: '#f3ead6', texture: 'plain' }
     });
   }
+
+  if (F.factions.snowmen && F.factions.gingerbread) {
+    F.makeSet({
+      id: 'winter',
+      name: 'Снеговики против пряничных человечков',
+      white: 'snowmen',
+      black: 'gingerbread',
+      boardTheme: { light: '#f1f6fb', dark: '#9cc4e0', frame: '#6b3f22', coordLight: '#5f8fb5', coordDark: '#f6fafd', texture: 'snow', weather: 'snow', fxGlow: 0.15 }
+    });
+  }
 })(typeof window !== 'undefined' ? window : globalThis);

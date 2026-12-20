@@ -8,6 +8,7 @@
  *    move: async a => {...},        // обычный ход (необязательно)
  *    promote: async (a, newType) => {...}, // превращение (необязательно)
  *    mate: async a => {...},        // мат: гибель короля (необязательно, a.victim — король)
+ *    drawFallen(ctx, type, color, size) // необязательно: король после мата, 'lie' или 'stand' (см. fallenImage)
  *    boardTheme: { light: '#..', dark: '#..', frame: '#..' } // необязательно
  *    material: { w: [блик, гладкость], b: [...] }  // необязательно: материал фигур для WebGL (0..1)
  *    drawMaterial(ctx, type, color, size)          // необязательно: карта материалов (R — блик, G — гладкость, B — свечение)
@@ -169,6 +170,41 @@
           return c._mc;
         };
       }
+      if (cache.size > 400) cache.clear();
+      cache.set(key, c);
+      return c;
+    },
+
+    /**
+     * Король после мата, если набор рисует его по-своему (set.drawFallen(ctx, type, color, size) возвращает
+     * 'lie' или 'stand'): холст px×px или null — тогда лежит обычная фигура. У холста _lie: true — фигура,
+     * которая лежит (доска поворачивает её и делает пепельной), false — рисунок остаётся как есть (лужица).
+     */
+    fallenImage(set, color, type, px) {
+      const d = chain(set).find(s => s.drawFallen);
+      if (!d) return null;
+      px = Math.max(8, Math.round(px));
+      const key = 'fallen|' + set.id + '|' + color + type + '|' + px;
+      if (cache.has(key)) return cache.get(key);
+      let c = document.createElement('canvas');
+      c.width = c.height = px;
+      let how = false;
+      try { how = d.drawFallen(c.getContext('2d'), type, color, px); } catch (e) { console.error('Павший король', set.id, e); }
+      if (how === 'lie' || how === 'stand') {
+        c._lie = how === 'lie';
+        const md = d.material;
+        c._md = md ? (md[color] || md.w || md) : MAT_DEFAULT;
+        if (d.drawFallenMaterial) {
+          c._mat = () => {
+            if (c._mc === undefined) {
+              const m = document.createElement('canvas');
+              m.width = m.height = px;
+              try { d.drawFallenMaterial(m.getContext('2d'), type, color, px); c._mc = m; } catch (e) { console.error('Карта материалов', set.id, e); c._mc = null; }
+            }
+            return c._mc;
+          };
+        }
+      } else c = null;
       if (cache.size > 400) cache.clear();
       cache.set(key, c);
       return c;

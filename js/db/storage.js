@@ -20,7 +20,7 @@
   };
 
   const DEFAULT_SETTINGS = {
-    pieceSet: 'classic', theme: 'wood', useSetTheme: true, coords: true, showTargets: true,
+    pieceSet: 'classic', theme: 'wood', useSetTheme: true, weather: true, coords: true, showTargets: true,
     board3d: false,
     renderer: 'webgl',
     light: 'auto',       // освещение (WebGL): auto — по теме доски | day | dusk — вечер | night — ночь, светятся факелы и руны

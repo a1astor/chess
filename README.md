@@ -222,10 +222,13 @@ js/sets/gfx.js        объём деталей (LC.Gfx.bevel) и мягкие �
 js/sets/fantasy/      фэнтези-фракции: kit.js — общий инструментарий (LC.Fantasy),
                       humans.js, orcs.js, elves.js, undead.js — фракции, sets.js — наборы из пар;
                       tinkit.js — общие детали жестяных роботов (LC.Fantasy.Tin),
-                      tinpatrol.js, tinmars.js — фракции «Звёздный патруль» и «Марсиане»
+                      tinpatrol.js, tinmars.js — фракции «Звёздный патруль» и «Марсиане»;
+                      winterkit.js — снег, лёд, глазурь, крошки и укусы (LC.Fantasy.Winter),
+                      snowmen.js, gingerbread.js — фракции «Снеговики» и «Пряничные человечки»
 js/sets/_template.js  шаблон для своего набора
 js/ui/board.js        доска на canvas (плоская и объёмная 2.5D), камера, ввод мышью и пальцем
 js/ui/gl.js           отрисовка доски на видеокарте (WebGL 2): свет, тени, отражения, свечение, ударная волна
+js/ui/weather.js      погода над доской: снегопад у набора с boardTheme.weather = 'snow' (LC.Weather)
 js/db/storage.js      настройки и база партий (IndexedDB)
 js/db/samples.js      классические партии для начальной базы
 js/openings/data.js   дебютный репертуар
@@ -268,12 +271,15 @@ LC.Sets.register({
   move: async a => { ... },                 // обычный ход (необязательно)
   promote: async (a, newType) => { ... },   // превращение пешки (необязательно)
   mate: async a => { ... },                 // мат: гибель короля (необязательно, см. ниже)
-  boardTheme: { light, dark, frame, coordLight, coordDark, last, sel, texture }  // необязательно
+  boardTheme: { light, dark, frame, coordLight, coordDark, last, sel, texture, weather, fxGlow }  // необязательно
 });
 ```
 
 `texture` у темы доски — фактура клеток: `'wood'` (паркет), `'stone'` (каменные плиты),
-`'marble'` (мрамор с прожилками) или `'plain'` (гладкая, по умолчанию для тем наборов).
+`'marble'` (мрамор с прожилками), `'snow'` (снег и лёд) или `'plain'` (гладкая, по умолчанию для тем наборов).
+`weather: 'snow'` — над доской идёт снег (выключается в настройках: «Погода набора»).
+`fxGlow` (0…1, по умолчанию 1) — насколько обычные, не светящиеся эффекты подсвечивают доску в WebGL:
+на очень светлой доске белые частицы иначе её засвечивают.
 
 Чтобы векторные фигуры выглядели объёмно, у залитого контура можно добавить кромки света и тени:
 `LC.Gfx.bevel(ctx, build, fill)` — `build(ctx)` строит тот же путь, `fill` — та же заливка

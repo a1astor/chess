@@ -97,6 +97,9 @@ code { background: #0003; padding: 1px 5px; border-radius: 4px; font-size: 12px;
 /* WebGL рисует под прозрачным #board, который принимает щелчки */
 .board-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 4px; pointer-events: none; }
 .board-wrap.tilt .board-gl { border-radius: 0; }
+/* погода над доской (js/ui/weather.js): прозрачный холст, щелчки проходят сквозь него */
+.board-weather { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 4px; pointer-events: none; z-index: 1; }
+.board-wrap.tilt .board-weather { border-radius: 0; }
 /* объёмная доска рисует рамку, торец и тень сама */
 .board-wrap.tilt { box-shadow: none; }
 .board-wrap.tilt::before { display: none; }

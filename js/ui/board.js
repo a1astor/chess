@@ -6,7 +6,9 @@
   'use strict';
   const LC = root.LC;
 
-  // texture: wood — паркет, stone — плиты, marble — мрамор, plain — гладкая
+  // texture: wood — паркет, stone — плиты, marble — мрамор, plain — гладкая, snow — снег и лёд
+  // weather: 'snow' — над доской идёт снег (тема набора; см. js/ui/weather.js)
+  // fxGlow: 0…1 — насколько светят обычные светлые частицы (белый снег на белой доске не должен сиять; по умолчанию 1)
   const THEMES = {
     wood: { name: 'Дерево', light: '#ecd6b0', dark: '#b07f52', frame: '#3d2616', coordLight: '#a8774c', coordDark: '#f0dcba', texture: 'wood' },
     green: { name: 'Турнирная', light: '#eeeed2', dark: '#769656', frame: '#263020', coordLight: '#769656', coordDark: '#eeeed2', texture: 'plain' },
@@ -220,6 +222,47 @@
         g.strokeStyle = shade(col, -0.5, 0.35); line(0, 0);
       }
     },
+    /** Снег и лёд: светлые клетки — пушистый снег с искорками, тёмные — голубой лёд с изморозью и трещинками. */
+    snow(g, x, y, s, col, light, R) {
+      g.fillStyle = col; g.fillRect(x, y, s, s);
+      const blob = (cx, cy, r, c0) => {
+        const rg = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+        rg.addColorStop(0, c0); rg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = rg; g.fillRect(x, y, s, s);
+      };
+      if (light) {
+        // сугробы: мягкие пятна светлее и в синеву
+        for (let i = 0; i < 7; i++) blob(x + R() * s, y + R() * s, s * (0.18 + R() * 0.35), R() < 0.55 ? 'rgba(255,255,255,0.6)' : 'rgba(140,178,224,0.2)');
+        for (let i = 0; i < 26; i++) {
+          g.fillStyle = R() < 0.75 ? 'rgba(255,255,255,0.95)' : 'rgba(130,180,250,0.6)';
+          g.beginPath(); g.arc(x + R() * s, y + R() * s, Math.max(0.4, s * (0.004 + R() * 0.006)), 0, Math.PI * 2); g.fill();
+        }
+        return;
+      }
+      // лёд: светлые разводы, изморозь у краёв, трещинки и блик
+      for (let i = 0; i < 5; i++) blob(x + R() * s, y + R() * s, s * (0.2 + R() * 0.4), R() < 0.6 ? 'rgba(235,248,255,0.28)' : 'rgba(40,90,140,0.16)');
+      const fr = s * 0.16;
+      [[x, y, x + fr, y], [x + s, y, x + s - fr, y], [x, y, x, y + fr], [x, y + s, x, y + s - fr]].forEach(([x0, y0, x1, y1]) => {
+        const eg = g.createLinearGradient(x0, y0, x1, y1);
+        eg.addColorStop(0, 'rgba(255,255,255,0.32)'); eg.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = eg; g.fillRect(x, y, s, s);
+      });
+      if (R() < 0.65) {
+        g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = Math.max(0.6, s * 0.007); g.lineCap = 'round';
+        g.beginPath();
+        let px = x + s * (0.15 + R() * 0.7), py = y + s * (0.1 + R() * 0.3);
+        g.moveTo(px, py);
+        for (let k = 0; k < 5; k++) {
+          px += (R() - 0.5) * s * 0.3; py += s * (0.08 + R() * 0.1);
+          g.lineTo(px, py);
+          if (R() < 0.4) { g.lineTo(px + (R() - 0.5) * s * 0.2, py + s * 0.06); g.moveTo(px, py); }
+        }
+        g.stroke();
+      }
+      const sh = g.createLinearGradient(x, y, x + s, y + s);
+      sh.addColorStop(0, 'rgba(255,255,255,0.18)'); sh.addColorStop(0.5, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,30,60,0.07)');
+      g.fillStyle = sh; g.fillRect(x, y, s, s);
+    },
     marble(g, x, y, s, col, light, R) {
       g.fillStyle = col; g.fillRect(x, y, s, s);
       for (let i = 0; i < 6; i++) {
@@ -319,7 +362,7 @@
   const SHADOW = { flat: { kx: 0.95, sy: 0.3, alpha: 0.3 }, tilt: { kx: 0.85, sy: 0.5, alpha: 0.34 } };
   const PIECE_FOOT = 0.4;                // опора фигуры ниже центра её картинки, доля клетки
   // блеск доски (сила отражений фигур в объёмном виде) по текстуре; тема может задать свой: gloss
-  const GLOSS = { marble: 0.3, plain: 0.2, wood: 0.15, stone: 0.06 };
+  const GLOSS = { marble: 0.3, plain: 0.2, wood: 0.15, stone: 0.06, snow: 0.22 };
 
   /** Мягкий чёрный силуэт картинки (уменьшен — при растягивании края размываются).
    *  live — картинка меняется каждый кадр (кукла): силуэт перерисовывается. */
@@ -477,6 +520,10 @@
     }
     pieceImage(type, color) {
       return LC.Sets.image(LC.Sets.current(), color, type, Math.round(this.sq * this.dpr * this.res));
+    }
+    /** Король после мата, нарисованный набором по-своему, или null (см. LC.Sets.fallenImage). */
+    fallenPiece(type, color) {
+      return LC.Sets.fallenImage ? LC.Sets.fallenImage(LC.Sets.current(), color, type, Math.round(this.sq * this.dpr * this.res)) : null;
     }
 
     center(sq) {
@@ -1012,12 +1059,17 @@
       const info = LC.pieceInfo(it.p);
       const img = this.pieceImage(info.type, info.color);
       const c = this.center(it.sq);
-      if (it.sq === this.fallen) {
+      const fi = it.sq === this.fallen ? this.fallenPiece(info.type, info.color) : null;
+      if (fi && !fi._lie) {
+        // набор нарисовал павшего короля сам (снеговик растаял в лужицу): рисунок стоит на клетке как есть
+        ctx.drawImage(fi, c.x - S / 2, c.y - S / 2, S, S);
+      } else if (it.sq === this.fallen) {
         // король, получивший мат, лежит прочь от шахующих и посерел (как в конце анимации мата)
+        const lie = fi || img;
         ctx.save();
         ctx.translate(c.x, c.y + S * 0.4);
         ctx.rotate(this.fallenRot(info.color));
-        ctx.drawImage(LC.Anim && LC.Anim.fallenImage ? LC.Anim.fallenImage(img) : img, -S / 2, -S * 0.9, S, S);
+        ctx.drawImage(LC.Anim && LC.Anim.fallenImage ? LC.Anim.fallenImage(lie) : lie, -S / 2, -S * 0.9, S, S);
         ctx.restore();
       } else if (it.sq === this.selected && LC.Gfx) {
         // выбранная фигура чуть приподнята над доской

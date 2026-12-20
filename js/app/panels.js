@@ -546,6 +546,7 @@
           el('label', { class: 'lbl' }, t('st.eval'), evalSel),
           check('board3d', t('st.board3d')),
           check('useSetTheme', t('st.useSetTheme')),
+          check('weather', t('st.weather')),
           check('coords', t('st.coords')),
           check('showTargets', t('st.targets')),
           check('enemyMoves', t('st.enemyMoves')),

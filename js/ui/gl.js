@@ -352,7 +352,7 @@ void main() {
   const FLOATS = 11;
   const KEY = (() => { const v = [-0.45, -0.55, 0.7], l = Math.hypot(...v); return v.map(x => x / l); })();
   // рельеф текстуры доски: сила на клетку
-  const BUMP = { wood: 0.035, stone: 0.05, marble: 0.018, plain: 0.01 };
+  const BUMP = { wood: 0.035, stone: 0.05, marble: 0.018, plain: 0.01, snow: 0.022 };
   const WAVE_MS = 520;
   // материал фигуры без карты: [блик, гладкость, свечение]
   const DEF_MAT = [0.2, 0.35, 0];
@@ -687,6 +687,7 @@ void main() {
       const shadowOn = fx.shadows !== false;
       if (shadowOn) this._shadowPass(items, tilt);
       this.lights = this._lights(items, tilt);
+      this.fxGlow = th.fxGlow === undefined ? 1 : th.fxGlow;
       this.lightBy = new Map(this.lights.map(L => [L.key, L]));
       this._lightPass(OV, AD, bright);
 
@@ -858,7 +859,7 @@ void main() {
       // мелкие яркие частицы после размытия становятся слабыми — усиление
       const gain = this.hdr ? 4 : 1.5;
       if (bright) this._layer(AD, 0, gain, null);
-      if (OV) this._layer(OV, 1, gain * 0.7, null);
+      if (OV) this._layer(OV, 1, gain * 0.7 * this.fxGlow, null);
       if (check) {
         const c = v.center(v.checkSq), r = S * 1.5, p = this._use('blob');
         this._u4(p, 'u_c', 0.55, 0.06, 0.04, 0.55);
@@ -995,6 +996,10 @@ void main() {
       o = o || {};
       const t = this._texOf(cv, ver, true), fx = this.view.fx;
       const nm = fx.normals !== false && o.mode !== 3 ? this._normals(t) : null;
+      // материал: карта набора (металл блестит, ткань матовая, руны светятся) или общий для картинки.
+      // Текстура загружается до привязки остальных: загрузка занимает активный блок и вытеснила бы карту света
+      let mt = null;
+      if (!o.mode || o.mode === 1) { const mc = LC.Sets.materialOf(cv); if (mc) mt = this._texOf(mc, ver, true); }
       this._target(this.rts.scene, this.sceneNdc);
       this._blend('over');
       const p = this._use('sprite');
@@ -1009,9 +1014,6 @@ void main() {
       this._u4(p, 'u_tint', tn ? tn[0] : 0, tn ? tn[1] : 0, tn ? tn[2] : 0, tn ? tn[3] : 0);
       this._u1(p, 'u_flash', o.flash || 0);
       this._ui(p, 'u_mode', o.mode || 0);
-      // материал: карта набора (металл блестит, ткань матовая, руны светятся) или общий для картинки
-      let mt = null;
-      if (!o.mode || o.mode === 1) { const mc = LC.Sets.materialOf(cv); if (mc) mt = this._texOf(mc, ver, true); }
       this._bind(p, 'u_mt', 2, mt ? mt.t : null);
       this._u1(p, 'u_hasM', mt ? 1 : 0);
       const md = cv._md || DEF_MAT;
@@ -1051,10 +1053,15 @@ void main() {
       }
     }
     _piece(it, A) {
-      const v = this.view, S = v.sq, info = LC.pieceInfo(it.p), img = v.pieceImage(info.type, info.color), c = v.center(it.sq);
-      let T, rect = [-S / 2, -S / 2, S / 2, S / 2], o;
-      if (it.sq === v.fallen) {
+      const v = this.view, S = v.sq, info = LC.pieceInfo(it.p), c = v.center(it.sq);
+      let img = v.pieceImage(info.type, info.color), T, rect = [-S / 2, -S / 2, S / 2, S / 2], o;
+      const fi = it.sq === v.fallen && v.fallenPiece ? v.fallenPiece(info.type, info.color) : null;
+      if (fi && !fi._lie) {
+        // набор нарисовал павшего короля сам (лужица): рисунок стоит на клетке как есть
+        img = fi; T = tr(c.x, c.y);
+      } else if (it.sq === v.fallen) {
         // король, получивший мат: лежит и посерел, как в конце анимации мата
+        if (fi) img = fi;
         T = mul(tr(c.x, c.y + S * 0.4), rot(v.fallenRot(info.color))); rect = [-S / 2, -S * 0.9, S / 2, S * 0.1];
         const F = LC.Anim && LC.Anim.FALLEN;
         if (F) o = { tint: [...rgba(F.tint).slice(0, 3), F.amount] };
@@ -1225,7 +1232,7 @@ void main() {
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       this._blend('add');
       if (bright) this._layer(AD, 0, 1.1, H);
-      if (OV) this._layer(OV, 1, 0.9, H);
+      if (OV) this._layer(OV, 1, 0.9 * this.fxGlow, H);
       if (this.glows.length) {
         const p = this._use('blob'), k = 0.8 * this.mood.emi;
         for (const g of this.glows) { const I = g.I * k; this._u4(p, 'u_c', g.c[0] * I, g.c[1] * I, g.c[2] * I, I); this._rect(tr(g.p[0], g.p[1]), [-g.r, -g.r, g.r, g.r]); }

@@ -27,6 +27,7 @@
     constructor() {
       this.S = LC.Settings;
       this.view = new LC.BoardView($('#board'));
+      this.weather = LC.Weather ? new LC.Weather(this.view) : null;   // снегопад над доской (тема набора)
       this.evalBar = new LC.EvalBar($('#evalBar'), $('.board-area'));
       this.lastDiff = null;         // перевес по материалу в прошлой отрисовке: плашка подпрыгивает, когда он меняется
       this.bumpAt = -1e9;           // когда подпрыгнула (полосы перерисовываются часто — прыжок доигрывается)
@@ -92,6 +93,7 @@
       const S = this.S, v = this.view;
       v.themeId = S.get('theme');
       v.useSetTheme = S.get('useSetTheme');
+      if (this.weather) { this.weather.enabled = S.get('weather') !== false; this.weather.update(); }
       v.coords = S.get('coords');
       v.showTargets = S.get('showTargets');
       if (!S.get('premoves')) this.clearPremoves();

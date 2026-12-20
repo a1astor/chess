@@ -91,6 +91,8 @@
    *    wood    — волокна;                  fur — ворс;   hair — пряди и блик;
    *    skin    — мягкий объём, тёплый рефлекс;           mail — кольчуга;
  *    stone   — крапины и трещины;                      leaves — листва.
+   *    snow    — снег: синеватая тень и искорки;          ice — лёд: блик-полоса и трещинки;
+   *    icing   — сахарная глазурь;  cookie — печёное тесто (пряник): поры и сахар;  candy — карамель.
    *  Мелкая фактура проявляется, когда фигура крупная (K.vis): на доске она
    *  почти не видна, при наезде камеры и в просмотре фигур — видна.
    */
@@ -111,7 +113,8 @@
   const MATV = {
     plain: [0.22, 0.35], cloth: [0.04, 0.12], leather: [0.25, 0.45], wood: [0.12, 0.3], fur: [0.03, 0.08],
     hair: [0.3, 0.55], skin: [0.14, 0.35], metal: [1, 0.85], mail: [0.7, 0.5], stone: [0.08, 0.15],
-    leaves: [0.15, 0.45], tin: [0.95, 0.95], tinworn: [0.6, 0.6], ink: [0.05, 0.2], varnish: [0.35, 0.75], glow: [0, 0, 1]
+    leaves: [0.15, 0.45], tin: [0.95, 0.95], tinworn: [0.6, 0.6], ink: [0.05, 0.2], varnish: [0.35, 0.75], glow: [0, 0, 1],
+    snow: [0.3, 0.3], ice: [0.85, 0.9], icing: [0.4, 0.65], cookie: [0.08, 0.2], candy: [0.8, 0.9]
   };
   const mtok = (k, a) => { const v = MATV[k] || MATV.plain; return `rgba(${Math.round(v[0] * 255)},${Math.round(v[1] * 255)},${Math.round((v[2] || 0) * 255)},${a === undefined ? 1 : a})`; };
   const MTOK = {};
@@ -262,7 +265,12 @@
     stone: [[0, 0.22], [0.5, 0], [1, -0.38]],
     leaves: [[0, 0.3], [0.5, 0], [1, -0.42]],
     tin: [[0, 0.42], [0.3, 0.12], [0.55, -0.04], [1, -0.46]],
-    tinworn: [[0, 0.34], [0.3, 0.08], [0.55, -0.05], [1, -0.46]]
+    tinworn: [[0, 0.34], [0.3, 0.08], [0.55, -0.05], [1, -0.46]],
+    snow: [[0, 0.42], [0.45, 0.06], [1, -0.12]],
+    ice: [[0, 0.5], [0.25, 0.22], [0.5, -0.04], [0.62, 0.08], [1, -0.3]],
+    icing: [[0, 0.3], [0.5, 0], [1, -0.2]],
+    cookie: [[0, 0.24], [0.5, 0], [1, -0.42]],
+    candy: [[0, 0.45], [0.3, 0.14], [0.55, -0.04], [1, -0.44]]
   };
   // Кромки: свет со стороны света, тень и рефлекс по дальнему краю.
   const EDGE = {
@@ -278,7 +286,12 @@
     stone: { rim: 'rgba(255,240,220,0.16)' },
     leaves: { rim: 'rgba(230,255,200,0.22)' },
     tin: { rim: 'rgba(255,255,255,0.42)', light: 'rgba(255,255,255,0.34)', dark: 'rgba(8,10,20,0.3)' },
-    tinworn: { rim: 'rgba(255,250,235,0.3)', light: 'rgba(255,250,235,0.26)', dark: 'rgba(20,10,4,0.32)' }
+    tinworn: { rim: 'rgba(255,250,235,0.3)', light: 'rgba(255,250,235,0.26)', dark: 'rgba(20,10,4,0.32)' },
+    snow: { rim: 'rgba(255,255,255,0.6)', light: 'rgba(255,255,255,0.55)', dark: 'rgba(40,80,150,0.3)' },
+    ice: { rim: 'rgba(240,252,255,0.75)', light: 'rgba(255,255,255,0.6)', dark: 'rgba(20,60,110,0.3)' },
+    icing: { rim: 'rgba(255,255,255,0.45)', light: 'rgba(255,255,255,0.45)' },
+    cookie: { rim: 'rgba(255,214,160,0.28)', dark: 'rgba(60,20,0,0.3)' },
+    candy: { rim: 'rgba(255,255,255,0.45)', light: 'rgba(255,255,255,0.4)', dark: 'rgba(40,0,10,0.3)' }
   };
   function ramp(c, col, b, u, kind) {
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
@@ -338,6 +351,65 @@
         c.stroke();
       }
     },
+    /** Снег: тень уходит в синеву, на крупной фигуре блестят искорки. */
+    snow(c, b, u) {
+      const w = b[2] - b[0], h = b[3] - b[1], cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+      const e = Math.abs(u[0]) * w / 2 + Math.abs(u[1]) * h / 2 || 0.01;
+      const g = c.createLinearGradient(cx - u[0] * e, cy - u[1] * e, cx + u[0] * e, cy + u[1] * e);
+      g.addColorStop(0.4, 'rgba(90,140,215,0)'); g.addColorStop(1, 'rgba(90,140,215,0.3)');
+      c.fillStyle = g; c.fillRect(b[0], b[1], w, h);
+      const k = vis(c, 50, 100);
+      if (!k) return;
+      const R = rng(seedOf(b)), n = Math.min(40, Math.round(w * h / 0.0005));
+      for (let i = 0; i < n; i++) {
+        const x = b[0] + R() * w, y = b[1] + R() * h, r = 0.0025 + R() * 0.003;
+        c.fillStyle = R() < 0.7 ? `rgba(255,255,255,${0.9 * k})` : `rgba(150,195,255,${0.6 * k})`;
+        c.beginPath(); c.arc(x, y, r, 0, PI * 2); c.fill();
+      }
+    },
+    /** Лёд: блик пятном и косая полоса, на крупной фигуре — трещинки. */
+    ice(c, b, u, col) {
+      TEX.metal(c, b, u, col);
+      const w = b[2] - b[0], h = b[3] - b[1], m = Math.min(w, h);
+      c.save();
+      c.translate((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); c.rotate(-0.7);
+      const g = c.createLinearGradient(-m * 0.3, 0, m * 0.3, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.45, 'rgba(255,255,255,0.4)'); g.addColorStop(0.55, 'rgba(255,255,255,0.4)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(-m * 0.3, -w - h, m * 0.6, (w + h) * 2);
+      c.restore();
+      const k = vis(c, 70, 140);
+      if (!k || m < 0.05) return;
+      const R = rng(seedOf(b) + 3);
+      c.strokeStyle = `rgba(255,255,255,${0.55 * k})`; c.lineWidth = 0.003; c.lineCap = 'round';
+      c.beginPath();
+      for (let i = 0; i < 2; i++) {
+        let x = b[0] + w * (0.25 + R() * 0.5), y = b[1] + h * (0.2 + R() * 0.3);
+        c.moveTo(x, y);
+        for (let j = 0; j < 4; j++) { x += (R() - 0.5) * m * 0.25; y += m * (0.06 + R() * 0.08); c.lineTo(x, y); }
+      }
+      c.stroke();
+    },
+    /** Глазурь: мягкий блик. */
+    icing(c, b, u) {
+      const w = b[2] - b[0], h = b[3] - b[1], m = Math.min(w, h);
+      const x = (b[0] + b[2]) / 2 - u[0] * w * 0.22, y = (b[1] + b[3]) / 2 - u[1] * h * 0.22;
+      const g = c.createRadialGradient(x, y, 0, x, y, Math.max(0.005, m * 0.5));
+      g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      c.fillStyle = g; c.fillRect(b[0], b[1], w, h);
+    },
+    /** Пряник: поры теста и крупинки сахара. */
+    cookie(c, b, u, col) {
+      const w = b[2] - b[0], h = b[3] - b[1], k = vis(c, 45, 90);
+      if (!k) return;
+      const R = rng(seedOf(b) + 7), n = Math.min(70, Math.round(w * h / 0.00035));
+      for (let i = 0; i < n; i++) {
+        const x = b[0] + R() * w, y = b[1] + R() * h, light = R() < 0.35;
+        c.fillStyle = light ? `rgba(255,236,200,${0.45 * k})` : rgba(tone(col, -0.55), 0.35 * k);
+        c.beginPath(); c.arc(x, y, light ? 0.0022 : 0.0016 + R() * 0.0022, 0, PI * 2); c.fill();
+      }
+    },
+    /** Карамель: яркий блик, как у жести. */
+    candy(c, b, u, col) { TEX.metal(c, b, u, col); },
     cloth(c, b, u, col) {
       const w = b[2] - b[0], h = b[3] - b[1];
       const k = vis(c, 45, 90);
@@ -1013,6 +1085,29 @@
     try { drawUnit(fac, matCtx(ctx), type, color, size); } finally { MP = false; }
   }
 
+  /** Король после мата, если фракция рисует его по-своему: fac.fallen = { lie, draw(c, o), base }.
+   *  draw рисует в координатах юнита, как units.k.draw (подставку рисует kit, если base !== false).
+   *  lie: true — это фигура, которая лежит (доска повернёт её и сделает пепельной, как обычного короля),
+   *  иначе — рисунок остаётся на клетке как есть (лужица). Возвращает 'lie', 'stand' или false (своего нет). */
+  function drawFallenUnit(fac, ctx, type, color, size) {
+    const f = fac.fallen, unit = fac.units[type];
+    if (!f || type !== 'k' || !unit) return false;
+    ctx.save();
+    ctx.translate(size / 2, size / 2);
+    ctx.scale(size, size);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    if (f.base !== false) base(ctx, color, fac.trim);
+    const k = unit.scale || 1;
+    if (k !== 1) { ctx.translate(0, 0.35); ctx.scale(k, k); ctx.translate(0, -0.35); }
+    f.draw(ctx, { side: color });
+    ctx.restore();
+    return f.lie ? 'lie' : 'stand';
+  }
+  function drawFallenMat(fac, ctx, type, color, size) {
+    MP = true; LASTGLOW = null;
+    try { return drawFallenUnit(fac, matCtx(ctx), type, color, size); } finally { MP = false; }
+  }
+
   /** Сборка набора из двух фракций. */
   function makeSet(def) {
     const FW = factions[def.white], FB = factions[def.black];
@@ -1054,6 +1149,9 @@
       sides,
       drawPiece(ctx, type, color, size) { drawUnit(sides[color], ctx, type, color, size); },
       drawMaterial(ctx, type, color, size) { drawUnitMat(sides[color], ctx, type, color, size); },
+      // король после мата — по-своему, если фракция задала fallen (см. drawFallenUnit)
+      drawFallen(ctx, type, color, size) { return drawFallenUnit(sides[color], ctx, type, color, size); },
+      drawFallenMaterial(ctx, type, color, size) { return drawFallenMat(sides[color], ctx, type, color, size); },
       captures,
       move: async a => {
         prepare(a);
@@ -1892,7 +1990,7 @@
     puppets: true, // кукольная анимация: юниты с rig двигают руками, ногами и головой
     OUT, LW, PI, tone, rgba, sh, paint, stroke, limb, glow, blush, part, W, base,
     mat, MATS, MATV, matCtx, drawUnitMat, vis, ppu, olw, rng, rivet, hem, masonry,
-    factions, faction, makeSet, drawUnit, wrap,
+    factions, faction, makeSet, drawUnit, drawFallenUnit, wrap,
     at, puppet, unpuppet, brace, pose, wield, Puppet, PAD,
     bare, attach, world, local, tip, aim, face, faceDir, unface, stand, walk, finish, dirSign,
     dust, knockBack, launch, ash, hit, leaves, bolt, drawBolt, skull, horn
