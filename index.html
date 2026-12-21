@@ -96,9 +96,12 @@
 
         <div class="card">
           <div class="game-head" id="gameHead"></div>
+          <!-- разбор партии: график и точность (js/app/reviewpanel.js) -->
+          <div class="review hidden" id="reviewBox"></div>
           <div class="moves" id="moveList"></div>
           <div class="comment hidden" id="moveComment"></div>
           <div class="btn-row">
+            <button class="btn primary hidden" id="btnReview" data-i18n="btn.review">🔍 Разбор партии</button>
             <button class="btn" id="btnUndo" data-i18n="btn.undo">↶ Отменить ход</button>
             <button class="btn" id="btnHint" data-i18n="btn.hint">💡 Подсказка</button>
             <button class="btn" id="btnDraw" data-i18n="btn.draw">½ Ничья</button>
@@ -191,6 +194,7 @@
   <script src="js/core/pgn.js"></script>
   <script src="js/core/ai.js"></script>
   <script src="js/core/brain.js"></script>
+  <script src="js/core/review.js"></script>
   <script src="js/core/clock.js"></script>
   <!-- Анимации и звук -->
   <script src="js/anim/animator.js"></script>
@@ -228,6 +232,7 @@
   <script src="js/app/evalbar.js"></script>
   <script src="js/net/online.js"></script>
   <script src="js/app/resume.js"></script>
+  <script src="js/app/reviewpanel.js"></script>
   <script src="js/app/controller.js"></script>
   <script src="js/app/online.js"></script>
   <script src="js/app/panels.js"></script>

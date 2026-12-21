@@ -17,6 +17,7 @@
     const app = new LC.App();
     LC.app = app;
     LC.Panels.init(app);
+    LC.ReviewPanel.init(app);
     const S = LC.Settings;
     // контроль времени — как выбран в панели «Новая партия» (часы пойдут только после первого хода)
     const tcId = S.get('timeControl'), cust = S.get('tcCustom') || {};

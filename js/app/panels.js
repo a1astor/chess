@@ -147,7 +147,7 @@
       if (!raw) { toast(t('db.readFail'), 'err'); return; }
       const g = LC.PGN.toGame(raw);
       if (g.error) toast(g.error, 'warn', 4000);
-      this.app.loadGame(g, { id });
+      this.app.loadGame(g, { id, review: rec.review });
       switchTab('game');
     },
 

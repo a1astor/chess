@@ -115,6 +115,8 @@
     stopAll() {
       this.token++;
       LC.Brain.cancel();
+      LC.ReviewPanel.cancel();
+      this.review = null;   // разбор относится к прежней партии
       this.pauseClock();
       if (this.promoCancel) this.promoCancel();
       this.thinking = false;
@@ -208,6 +210,7 @@
       this.game = game;
       this.dbId = meta.id || null;
       this.saved = !!meta.id;
+      this.review = meta.review || null;
       this.ended = false;
       this.players = { w: 'human', b: 'human' };
       this.view.flipped = !!meta.flipped;
@@ -589,7 +592,7 @@
       const pos = g.positionAt(this.ply);
       v.setBoard(pos);
       v.clearSelection();
-      v.arrows = []; v.marks.clear();
+      v.arrows = LC.ReviewPanel.arrows(this.ply); v.marks.clear();
       v.lastMove = this.ply > 0 ? { from: g.history[this.ply - 1].move.from, to: g.history[this.ply - 1].move.to } : null;
       v.checkSq = pos.inCheck() ? pos.kings[pos.turn === LC.WHITE ? 0 : 1] : -1;
       v.fallen = -1;
@@ -613,9 +616,11 @@
       this.ply = ply;
       if (ply === prev + 1 && animate !== false && this.S.get('animReplay')) {
         const before = new Int8Array(this.game.positionAt(prev).board);
+        this.view.arrows = [];
         this.refresh();
         if (!await this.animateEntry(before, this.game.history[ply - 1])) return;
         if (this.ply === this.game.ply) this.showPly();
+        else LC.ReviewPanel.arrow();
       } else {
         this.view.clearDecals();
         this.showPly();
@@ -750,6 +755,7 @@
         : el('button', { class: 'btn primary', onclick: () => { this.hideBanner(); $('#btnNewGame').click(); } }, t('ng.new'));
       b.appendChild(el('div', { class: 'btn-row center' },
         again,
+        this.game.ply >= 2 ? el('button', { class: 'btn', onclick: () => { this.hideBanner(); LC.ReviewPanel.start(); } }, t('btn.review')) : null,
         el('button', { class: 'btn', onclick: () => this.hideBanner() }, t('ui.close'))));
       const tok = this.token, show = () => { if (tok === this.token) b.classList.remove('hidden'); };
       if (dying) dying.then(() => setTimeout(show, 250));
@@ -759,6 +765,7 @@
 
     async saveToDB(auto) {
       const rec = recordFromGame(this.game, this.mode === 'play' ? 'played' : 'import');
+      if (this.review) rec.review = this.review;
       try {
         if (this.dbId) { rec.id = this.dbId; await LC.GameStore.put(rec); }
         else this.dbId = await LC.GameStore.add(rec);
@@ -1016,7 +1023,7 @@
       if (!g.ply) box.appendChild(el('div', { class: 'mv-empty' }, t('moves.none')));
       const act = $('.mv.active', box);
       if (act) {
-        const top = act.offsetTop - box.offsetTop;
+        const top = act.offsetTop;   // список сам себе точка отсчёта (position: relative)
         if (top < box.scrollTop || top > box.scrollTop + box.clientHeight - 30) box.scrollTop = top - box.clientHeight / 2;
       } else if (this.ply === g.ply) box.scrollTop = box.scrollHeight;
 

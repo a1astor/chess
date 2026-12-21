@@ -310,6 +310,56 @@ textarea.code, input.code { width: 100%; font-family: Consolas, "Courier New", m
 .mv.active { background: var(--accent); color: #1b1408; }
 .mv.has-comment::after { content: ' ✎'; font-size: 10px; opacity: .6; }
 .mv.empty { color: var(--muted); cursor: default; }
+/* пометки разбора; в выбранном ходе они тёмные: на золотом фоне цвет не читается */
+.nag { margin-left: 3px; font-weight: 800; }
+.nag.inaccuracy { color: #6aa9f0; } .nag.mistake { color: #e0a02c; } .nag.blunder { color: #f07372; }
+.mv.active .nag { color: inherit; }
+
+/* ---------- Разбор партии ---------- */
+.review { --ew: #d8d1c2; --eb: #34303a; --rv-i: #3987e5; --rv-m: #c98500; --rv-b: #e34948; margin-bottom: 8px; }
+.rv-head { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.rv-head.right { text-align: right; margin: -2px 0 0; }
+.rv-chart {
+  position: relative; height: 84px; margin: 0 5px 8px; background: var(--eb);
+  box-shadow: 0 0 0 1px var(--line); cursor: pointer; touch-action: pan-y; user-select: none;
+}
+.rv-chart:focus-visible { outline: 2px solid var(--accent2); outline-offset: 3px; }
+.rv-chart svg { display: block; width: 100%; height: 100%; }
+.rv-area { fill: var(--ew); }
+.rv-line, .rv-mid { fill: none; vector-effect: non-scaling-stroke; }
+.rv-line { stroke: #8d8798; stroke-width: 2; stroke-linejoin: round; }
+.rv-mid { stroke: var(--accent2); stroke-width: 1; opacity: .55; }
+.rv-cursor, .rv-hair { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; pointer-events: none; }
+.rv-cursor { background: var(--accent); box-shadow: 0 0 0 1px #00000080; }
+.rv-hair { background: #8d8798; }
+.rv-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
+/* форма вместе с цветом: неточность — круг, ошибка — квадрат, зевок — ромб */
+.rv-key { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 6px; }
+.rv-key.inaccuracy { background: var(--rv-i); border-radius: 50%; }
+.rv-key.mistake, .rv-dot.mistake { background: var(--rv-m); border-radius: 2px; }
+.rv-key.blunder, .rv-dot.blunder { background: var(--rv-b); border-radius: 1px; transform: rotate(45deg); }
+.rv-tip {
+  position: absolute; bottom: calc(100% + 4px); z-index: 3; white-space: nowrap; pointer-events: none;
+  padding: 3px 8px; border-radius: 6px; font-size: 12px; background: #0d0e12; border: 1px solid var(--line);
+}
+.rv-tip.left { transform: translateX(-100%); }
+.rv-side { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.rv-color { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #8d8798; background: var(--ew); }
+.rv-color.b { background: var(--eb); }
+.rv-name { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-acc { order: 9; min-width: 42px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rv-chip {
+  display: inline-flex; align-items: center; padding: 3px 7px; min-height: 26px; border-radius: 6px; cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--line); font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.rv-chip:hover:not(:disabled) { border-color: var(--accent); }
+.rv-chip:disabled { opacity: .45; cursor: default; }
+.rv-note { min-height: 39px; margin-top: 4px; font-size: 13px; }
+.rv-delta { margin-left: 8px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rv-job { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.rv-bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
+.rv-bar-fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
 .mv-result { grid-column: 1 / -1; text-align: center; font-weight: 700; color: var(--accent2); padding: 4px; }
 .mv-empty { grid-column: 1 / -1; text-align: center; color: var(--muted); padding: 24px 0; }
 .comment {
