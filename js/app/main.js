@@ -21,8 +21,8 @@
     // контроль времени — как выбран в панели «Новая партия» (часы пойдут только после первого хода)
     const tcId = S.get('timeControl'), cust = S.get('tcCustom') || {};
     const tc = tcId === 'custom' ? LC.TimeControl.make(cust.min, cust.inc) : LC.TimeControl.parse(tcId);
-    // открыта ссылка-приглашение или вкладку перезагрузили посреди партии по сети
-    if (!LC.Online.resume(app)) app.newGame({ vs: 'ai', color: 'w', level: S.get('aiLevel'), tc });
+    // открыта ссылка-приглашение или вкладку перезагрузили посреди партии по сети; потом — своя незаконченная партия
+    if (!LC.Online.resume(app) && !app.resumeGame()) app.newGame({ vs: 'ai', color: 'w', level: S.get('aiLevel'), tc });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

@@ -43,6 +43,8 @@
       this.trainer = null;
       this.trainMsg = '';
       this.relabelFn = null;        // заголовки, которые пишет сама программа (переводятся при смене языка)
+      this.kind = null;             // своя партия, которую можно продолжить после перезагрузки: ai | two | from — с позиции; null — не такая
+      this.gameId = '';             // её номер для LC.Resume
       this.trainResult = null;
       this.study = null;
       this.dbId = null;
@@ -112,6 +114,7 @@
     /* ------------------------------ Режимы ------------------------------ */
     stopAll() {
       this.token++;
+      LC.Brain.cancel();
       this.pauseClock();
       if (this.promoCancel) this.promoCancel();
       this.thinking = false;
@@ -139,21 +142,58 @@
       this.game.reset(opts.fen);
       const tc = opts.tc && opts.tc.base > 0 ? opts.tc : null;   // контроль времени { base, inc } в секундах или без часов
       this.setClock(tc, this.game.pos.turnColor());
-      const level = this.level;
-      const labels = () => {
-        const name = playerName(this.S), aiName = t('computer', { level: t('level.' + level) });
-        return vs === 'ai'
-          ? { Event: t('hdr.vsAi'), Site: t('app.title'), White: color === 'w' ? name : aiName, Black: color === 'b' ? name : aiName }
-          : { Event: t('hdr.twoPlayers'), Site: t('app.title'), White: t('color.w'), Black: t('color.b') };
-      };
       this.players = vs !== 'ai' ? { w: 'human', b: 'human' } : color === 'w' ? { w: 'human', b: 'ai' } : { w: 'ai', b: 'human' };
-      this.game.headers = Object.assign({ Date: today() }, labels(), tc ? { TimeControl: LC.TimeControl.pgnTag(tc) } : null);
-      this.relabelFn = labels;
+      LC.Resume.clear(this.gameId);   // прежнюю партию бросили
+      this.kind = vs === 'ai' ? 'ai' : 'two'; this.gameId = LC.Resume.newId();
+      this.relabelFn = this.labels(this.kind, this.players, this.level);
+      this.game.headers = Object.assign({ Date: today() }, this.relabelFn(), tc ? { TimeControl: LC.TimeControl.pgnTag(tc) } : null);
       this.view.flipped = vs === 'ai' && color === 'b';
       this.ply = 0;
       this.showPly();
       this.refresh();
       this.maybeAI();
+    }
+
+    /** Заголовки партии с компьютером или вдвоём: функция, чтобы переводить их при смене языка. */
+    labels(kind, players, level) {
+      return () => {
+        if (kind !== 'ai') return { Event: t('hdr.twoPlayers'), Site: t('app.title'), White: t('color.w'), Black: t('color.b') };
+        const name = playerName(this.S), aiName = t('computer', { level: t('level.' + level) });
+        return { Event: t('hdr.vsAi'), Site: t('app.title'), White: players.w === 'ai' ? aiName : name, Black: players.b === 'ai' ? aiName : name };
+      };
+    }
+
+    /** Записать незаконченную партию (или стереть запись, когда она закончилась). Зовётся при каждом обновлении экрана. */
+    keepGame() {
+      if (this.mode !== 'play' || !this.kind || this.online) return;
+      if (!this.game.ply || this.ended || this.game.status().over) return LC.Resume.clear(this.gameId);
+      LC.Resume.save({
+        id: this.gameId, game: this.game, kind: this.kind, players: this.players,
+        level: this.level, flipped: this.view.flipped, clock: this.clock
+      });
+    }
+
+    /** При запуске: продолжить партию, прерванную перезагрузкой или закрытием вкладки. true — продолжили. */
+    resumeGame() {
+      const r = LC.Resume.load();
+      if (!r) return false;
+      this.stopAll();
+      this.mode = 'play';
+      this.trainer = null; this.study = null; this.trainResult = null;
+      this.dbId = null; this.saved = false; this.ended = false;
+      this.game = r.game; this.level = r.level; this.players = r.players;
+      this.kind = r.kind; this.gameId = r.id;
+      this.setClock(null);
+      if (r.clock) this.setClock(null, null, r.clock);
+      this.relabelFn = r.kind === 'from' ? null : this.labels(r.kind, r.players, r.level);
+      if (this.relabelFn) Object.assign(this.game.headers, this.relabelFn());
+      this.view.flipped = r.flipped;
+      this.ply = this.game.ply;
+      this.showPly();
+      this.refresh();
+      toast(t('toast.resumed'), 'ok');
+      this.maybeAI();
+      return true;
     }
 
     loadGame(game, meta) {
@@ -195,6 +235,7 @@
       this.relabelFn = null;
       g.headers = Object.assign({}, g.headers, { Event: t('hdr.continued', { event: g.headers.Event || t('hdr.game') }), Date: today(), Result: '*' });
       delete g.headers.TimeControl;   // продолжение идёт без часов
+      this.kind = 'from'; this.gameId = LC.Resume.newId();
       this.refresh();
       this.maybeAI();
     }
@@ -205,6 +246,7 @@
       this.stopAll();
       this.mode = 'play';
       this.setClock(null);   // по сети — без часов
+      this.kind = null;      // её хранит LC.Online
       this.trainer = null; this.study = null; this.trainResult = null;
       this.dbId = null;
       this.game.reset();
@@ -458,6 +500,7 @@
       const tok = this.token, ai = this.game.pos.turnColor();
       this.thinking = true;
       this.refresh();
+      LC.Brain.warm();
       await sleep(this.clock && this.clock.remaining(ai) < 10000 ? 30 : 220);   // в цейтноте не медлит
       if (tok !== this.token) return;
       const lvl = LC.AI.LEVELS[this.level] || LC.AI.LEVELS[2];
@@ -465,8 +508,8 @@
       const timeMs = clock ? LC.TimeControl.thinkBudget(clock.remaining(ai), clock.inc, lvl.timeMs) : lvl.timeMs;
       let m = null;
       try {
-        m = await LC.AI.think(this.game.pos, {
-          depth: lvl.depth, timeMs, noise: lvl.noise,
+        m = await LC.Brain.think(this.game.pos, {
+          depth: lvl.depth, endgame: lvl.endgame, timeMs, noise: lvl.noise, past: LC.AI.past(this.game),
           book: pos => (Math.random() < lvl.bookChance ? LC.Book.randomMove(pos) : null)
         });
       } catch (e) { console.error(e); }
@@ -478,9 +521,9 @@
     }
 
     /* ------------------------------ Часы ------------------------------ */
-    /** Поставить часы новой партии (tc — { base, inc } в секундах) или убрать их (null). Тикер — всегда один. */
-    setClock(tc, firstTurn) {
-      this.clock = tc ? new LC.Clock(tc, undefined, firstTurn) : null;
+    /** Поставить часы новой партии (tc — { base, inc } в секундах), готовые часы (ready) или убрать их (null). Тикер — всегда один. */
+    setClock(tc, firstTurn, ready) {
+      this.clock = ready || (tc ? new LC.Clock(tc, undefined, firstTurn) : null);
       if (this.clock && !this.clockTimer) this.clockTimer = setInterval(() => this.tickClock(), 100);
       if (!this.clock && this.clockTimer) { clearInterval(this.clockTimer); this.clockTimer = 0; }
     }
@@ -651,10 +694,10 @@
       if (this.mode !== 'play' || !this.isLive() || this.ended || this.busy || this.thinking || this.online) return;
       const turn = this.game.pos.turnColor();
       if (this.players[turn] !== 'human') return;
-      const tok = this.token;
+      const tok = this.token, ply = this.game.ply;
       toast(t('toast.searching'));
-      const m = await LC.AI.think(this.game.pos, { depth: 4, timeMs: 1500, book: pos => LC.Book.randomMove(pos) });
-      if (tok !== this.token || !m || this.game.pos.turnColor() !== turn) return;
+      const m = await LC.Brain.think(this.game.pos, { depth: 40, timeMs: 1200, past: LC.AI.past(this.game), book: pos => LC.Book.randomMove(pos) });
+      if (tok !== this.token || !m || this.game.ply !== ply) return;   // пока искали, ход уже сделали
       this.view.arrows = [{ from: m.from, to: m.to }];
       this.view.requestRender();
     }
@@ -949,6 +992,7 @@
       this.renderStatus();
       this.renderBars();
       this.renderButtons();
+      this.keepGame();
       this.listeners.forEach(fn => { try { fn(this); } catch (e) { console.error(e); } });
     }
 
@@ -1141,7 +1185,7 @@
       document.addEventListener('pointerdown', () => LC.Sound.unlock(), { once: true });
       // свёрнутая вкладка — часы стоят; вернулись — идут (если не идёт анимация: тогда их пустит конец хода)
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) return this.pauseClock();
+        if (document.hidden) { this.pauseClock(); this.keepGame(); return; }
         document.title = t('app.title');
         this.runClock();
       });
@@ -1151,6 +1195,7 @@
       this.view.flipped = !this.view.flipped;
       this.view.requestRender();
       this.renderBars();
+      this.keepGame();
     }
 
     async showPGN() {

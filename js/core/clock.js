@@ -177,6 +177,25 @@
       this.running = false;
     }
 
+    /** Состояние часов для записи (идущий отрезок уже списан) и часы из записи; null — запись испорчена. */
+    dump() {
+      return {
+        base: this.base, inc: this.inc, firstTurn: this.firstTurn, turn: this.turn, started: this.started,
+        left: this.snapshot(), history: this.history.map(h => [Math.round(h.w), Math.round(h.b)])
+      };
+    }
+    static load(d, now) {
+      const ms = v => Number.isFinite(v) && v >= 0;
+      if (!d || !ms(d.base) || !ms(d.inc) || !d.left || !ms(d.left.w) || !ms(d.left.b)) return null;
+      if (!Array.isArray(d.history) || !d.history.length || !d.history.every(h => Array.isArray(h) && ms(h[0]) && ms(h[1]))) return null;
+      const c = new Clock({ base: d.base / 1000, inc: d.inc / 1000 }, now, d.firstTurn);
+      c.turn = d.turn === 'b' ? 'b' : 'w';
+      c.started = !!d.started;
+      c.left = { w: d.left.w, b: d.left.b };
+      c.history = d.history.map(h => ({ w: h[0], b: h[1] }));
+      return c;
+    }
+
     /** Текущие остатки обеих сторон, мс. */
     snapshot() {
       return { w: this.remaining('w'), b: this.remaining('b') };

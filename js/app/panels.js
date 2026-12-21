@@ -278,7 +278,7 @@
       const row = el('div', { class: 'btn-row' });
       if (!tr.done) row.appendChild(el('button', { class: 'btn', onclick: () => app.trainHint() }, t('btn.hint')));
       row.appendChild(el('button', { class: 'btn' + (tr.done ? ' primary' : ''), onclick: () => app.restartTraining() }, t(tr.done ? 'train.next' : 'train.again')));
-      row.appendChild(el('button', { class: 'btn', onclick: () => { app.newGame({ vs: 'human' }); this.render(); } }, t('train.finish')));
+      row.appendChild(el('button', { class: 'btn', onclick: () => { if (!app.resumeGame()) app.newGame({ vs: 'human' }); this.render(); } }, t('train.finish')));
       box.appendChild(row);
       if (tr.done) this.render();
     },
